@@ -86,14 +86,15 @@ entry = "xfc_conv_pillow.plugin:PillowConverter"     # imported lazily, inside a
 [[tool.xfc.formats]]                    # §7
 id = "image/webp"
 extensions = ["webp"]
-magic = [{ offset = 0, hex = "52494646" }, { offset = 8, hex = "57454250" }]
+magic = [{ offset = 0, hex = "52494646 ???????? 57454250" }]   # alternatives; ?? = any byte
 label = "WebP image"
 
 [[tool.xfc.conversions]]
 from = ["image/png", "image/jpeg", "image/webp", "image/heic"]
 to   = ["image/png", "image/jpeg", "image/webp"]
 cost = 1
-options = "xfc_conv_pillow.options:SCHEMA"           # per-job options schema
+[tool.xfc.conversions.options]          # per-job options, declared inline (no import needed)
+quality = { type = "int", default = 90, min = 1, max = 100, label = "Quality" }
 
 [tool.xfc.config]                       # per-module persistent config (§6)
 schema-version = 1
@@ -113,7 +114,7 @@ default_jpeg_quality = { type = "int", default = 90, min = 1, max = 100, label =
 
 Job options and module config both use a **declarative schema** (types, defaults, ranges, enums, labels). Entry points render them generically: the CLI as `--opt key=value` flags, a future GUI as forms. Entry points never need to know anything specific about a converter.
 
-**Converters run in worker subprocesses.** A worker is `runtime/python -I -m xfc_core.boot conv.pillow@1.4.0`, and it talks JSON lines over stdio (`probe`, `convert`, `progress`, `cancel`, `result`). This gives:
+**Converters run in worker subprocesses.** A worker is `runtime/python -I -c "<boot shim>" <core src> worker conv.pillow@1.4.0` (see §8), and it talks JSON lines over stdio (`probe`, `run`, `progress`, `cancel`, `result`). This gives:
 - dependency isolation (conflicting package versions across converters are fine);
 - crash isolation and cancel;
 - a running process never holds files of a version it isn't using.
@@ -141,7 +142,7 @@ Core plans conversions from manifests alone, without importing converter code.
 5. Optionally attach a build-provenance attestation.
 6. Send a `repository_dispatch` to `xfc-registry` so the index refreshes immediately.
 
-GitHub pre-releases become a **beta channel**. Core exports `API_VERSION`, and modules constrain `xfc.core` with a version range.
+GitHub pre-releases become a **beta channel**. Modules constrain `xfc.core` with a version range; core also exports `PROTOCOL_VERSION`, which host and worker compare in their handshake.
 
 **Installed state** lives in `state/installed.json`, written atomically (temp file + rename) under a file lock. Per module it records:
 - `active`: version, tag, source, repo, sha256, lock hash;
@@ -220,6 +221,7 @@ token = "env:XFC_GITHUB_TOKEN"    # default token (raises rate limit, needed for
   - optional helpers (e.g. `to_numpy()`, used only if numpy is present);
   - **conformance tests** that converters run in CI.
 - Converters that use it declare `requires = { "fmt.raster" = ">=1,<2" }`. At boot it is put on the path like core: one copy, no venv.
+- The format declaration names the class that carries it between processes: `api = "xfc_format_raster:Raster"`. The class implements `__xfc_dump__() -> (meta, buffers)` and `__xfc_load__(meta, buffers)`.
 - The format is SemVer'd like any module. A major bump means a new format id (`xfc/raster;v=2`); the format module may ship adapters between versions.
 - Where a good open standard exists, the format module adopts it rather than inventing one:
 
@@ -255,13 +257,15 @@ token = "env:XFC_GITHUB_TOKEN"    # default token (raises rate limit, needed for
 
 The transport is chosen per hop by core, based on fusion, the format's `streaming` flag, the data size and the platform. The converter code is the same in every case.
 
+*Implementation order:* core 0.x ships fused hops and the file fallback (buffers written as files in the job dir); shared memory and pipes follow as drop-in transports, with no change to converter code.
+
 ## 8. Python environments with shared packages
 
 **`uv` is the engine**, so there's no hand-written package store:
 - **One venv per module version** (`modules/<kind>/<name>/<ver>/.venv`). Each module has fully isolated dependency sets.
 - **Each package is downloaded and stored once.** `UV_CACHE_DIR=<root>/cache/uv` is on the same filesystem, so uv **hardlinks** files from its cache into each venv (on macOS it uses clonefile). Every module still has its own package list.
 - Each venv is installed from the module's shipped `pylock.toml`, falling back to resolving `[project.dependencies]`.
-- **Venvs serve only as package containers and are never executed.** Every process is started as `runtime/python -I -m xfc_core.boot <module>@<ver>`. The boot step:
+- **Venvs serve only as package containers and are never executed.** Every process is started as `runtime/python -I -c "<boot shim>" <core src> entry|worker <module>@<ver>`. With `-I`, Python never adds a script's or the current directory to `sys.path`, and core isn't installed into the runtime, so `-m xfc_core.boot` couldn't find core. The three-line shim puts the chosen core's `src` on `sys.path` (computed at start, never stored) and calls `xfc_core.boot.main()`. A host starts its workers with its own core, so both always speak the same protocol. The boot step:
   - runs `site.addsitedir(<that venv's site-packages>)`, which also processes `.pth` files;
   - adds the module's `src` and the active core `src` to the path.
 
@@ -305,7 +309,7 @@ Public API, used by entry points and the launcher:
 1. Find the root (own path), check for relocation (§8), and register the instance.
 2. If **no other instance is running**, activate staged versions and run `gc` on versions nothing uses. Otherwise leave them staged; it's safe to try again later.
 3. If the manager, core or launcher itself was just activated, re-exec the launcher so it runs the new code before starting the entry point.
-4. Start the entry point: `runtime/python -I -m xfc_core.boot entry.cli@<ver> …args`, then wait.
+4. Start the entry point: `runtime/python -I -c "<boot shim>" <core src> entry entry.cli@<ver> -- …args`, then wait.
 5. On exit code 75, go to step 2 and relaunch with the stored argv. If the updated entry point crashes within N seconds, offer `manager.rollback()`.
 
 **The files the running process holds** are only ever replaced through version dirs:
@@ -316,7 +320,7 @@ Public API, used by entry points and the launcher:
 
 **Freeze only the bootstrap, never the modules:**
 - **`xfc-launcher-stub`** is a ~100-line native binary (Rust recommended), built once per OS and architecture and renamed for each entry point.
-  - It reads its own name (`xfc-cli.exe`), finds the root next to itself, and execs `runtime/python-…/python -I -m xfc_manager.launch entry.cli …`.
+  - It reads its own name (`xfc-cli.exe`), finds the root next to itself, and execs `runtime/python-…/python -I` with a small bootstrap that puts the active core and manager on the path (as in §8) and runs `xfc_manager.launch entry.cli …`.
   - It has no other logic, so it almost never changes. It's the only binary to code-sign (Authenticode / notarization).
   - On Linux/macOS a shell script can be used instead.
 - **`xfc-distribution` CI** produces, per platform:

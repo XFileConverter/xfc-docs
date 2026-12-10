@@ -1,8 +1,10 @@
 # Conventions
 
-Rules every XFileConverter repository follows. CI enforces most of them:
-[`.github/ci/manifest.py`](https://github.com/XFileConverter/.github/blob/main/ci/manifest.py)
-is the reference implementation of the manifest rules below.
+Rules every XFileConverter repository follows. CI enforces most of them. The reference
+implementation of the manifest rules below is
+[`xfc_core.manifest`](https://github.com/XFileConverter/xfc-core/blob/main/src/xfc_core/manifest.py)
+(`python -m xfc_core.manifest validate`); until core's first release, CI uses a copy in
+[`.github/ci/manifest.py`](https://github.com/XFileConverter/.github/blob/main/ci/manifest.py).
 
 ## Names
 
@@ -91,11 +93,20 @@ and nothing is registered centrally.
 | `version` | Integer; required for internal formats, forbidden otherwise |
 | `label`, `category` | Shown to users |
 | `extensions` | Without the dot, lowercase. Not allowed for internal formats |
-| `magic` | `[{ offset = 0, hex = "89504e47" }]` signatures for detection. Not allowed for internal formats |
-| `aliases` | Other MIME types meaning the same (`image/jpg`) |
-| `parent` | "Is-a" relation (`application/geo+json` → `application/json`) |
+| `magic` | Signatures for detection, a list of **alternatives** (any one may match). Each is `{ offset, hex }`; in `hex`, `??` matches any byte and spaces are ignored. Not allowed for internal formats |
+| `aliases` | Other MIME types meaning the same (`image/jpg`). Not allowed for internal formats |
+| `parent` | "Is-a" relation (`application/geo+json` → `application/json`). Not allowed for internal formats |
 | `streaming` | `true` if data of this format is transferred as a stream (audio, video) |
 | `features` | What the format can carry (`alpha`, `layers`, …), used for loss warnings |
+| `api` | Internal formats only: `"package.module:Class"`, the class that carries the format between processes (it implements `__xfc_dump__()` and `__xfc_load__(meta, buffers)`) |
+
+Signature examples:
+
+```toml
+magic = [{ offset = 0, hex = "89504e470d0a1a0a" }]                  # PNG
+magic = [{ offset = 0, hex = "52494646 ???????? 57454250" }]        # WebP: "RIFF", any size, "WEBP"
+magic = [{ offset = 0, hex = "49492a00" }, { offset = 0, hex = "4d4d002a" }]   # TIFF, either byte order
+```
 
 A `format` module must define the internal format named after it (`fmt.raster` → `xfc/raster`).
 
@@ -105,9 +116,22 @@ A `format` module must define the internal format named after it (`fmt.raster` �
 |---|---|
 | `from`, `to` | Non-empty lists of format ids. Each `from × to` pair is one edge in the conversion graph |
 | `cost` | Positive number (default 1). The planner minimises the total cost of a route |
-| `options` | `"package.module:SCHEMA"`, the declarative options schema for this conversion |
+| `options` | Per-job options of this conversion: an inline table of fields with the same spec as config fields (below), so they can be shown without importing the module |
 | `streaming` | `true` if this converter consumes/produces streams |
 | `preserves` | Features kept by this conversion |
+
+A conversion that reads or writes an internal format (`xfc/<name>`) must list the module that
+defines it in `[tool.xfc.requires]` (`"fmt.<name>" = ">=1,<2"`).
+
+```toml
+[[tool.xfc.conversions]]
+from = ["xfc/raster"]
+to = ["image/webp"]
+cost = 1
+[tool.xfc.conversions.options]
+quality = { type = "int", default = 80, min = 1, max = 100, label = "Quality" }
+lossless = { type = "bool", default = false, label = "Lossless" }
+```
 
 ### `[tool.xfc.config]`
 
@@ -122,7 +146,7 @@ backend = { type = "enum", choices = ["fast", "best"], default = "best", label =
 ```
 
 Field types: `str`, `path`, `int`, `float`, `bool`, `enum` (needs `choices`). Fields need a
-`default` and should have a `label`. Optional: `help`, `min`, `max`, `secret`.
+`default` and should have a `label`. Optional: `help`, `min` and `max` (numbers only), `secret`.
 
 ## Repository layout
 
