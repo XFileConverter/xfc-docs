@@ -1,0 +1,363 @@
+# XFileConverter architecture
+
+## Overview
+XFileConverter is a universal file converter in Python where **everything is a separately versioned, separately released module**: core, manager/updater, entry points (the CLI for now; others such as a GUI can be added later the same way), and one module per converter. Every module has its own GitHub repo under one organization. Modules install into their own subdirectories, update from GitHub Releases, declare their own Python dependencies and have their own config. You extend the system by **only editing a registry**. The program is **portable**: it runs from wherever the user puts it. It must also be distributable as executables without losing modularity.
+
+Guiding principles:
+1. **Core and manager use only the standard library** (plus small vendored pure-Python libraries such as `packaging`). The code that installs and repairs modules must never depend on the package system it manages.
+2. **Declared metadata is separate from code.** Formats, conversions, dependencies and config are declared in each module's manifest. The system can plan, search and render UIs without importing modules.
+3. **Use existing standards:** SemVer, GitHub Releases, `pyproject.toml`, MIME types, PEP 751 locks, and `uv` for environments.
+4. **No absolute paths anywhere.** Everything is resolved relative to the install root at runtime.
+
+---
+
+## 1. Organization & repositories
+
+GitHub organization [`XFileConverter`](https://github.com/XFileConverter):
+
+| Repo | Kind | Purpose |
+|---|---|---|
+| `xfc-core` | library | Format model, converter API, conversion planner, worker protocol, module context/config API, manifest schema, root discovery |
+| `xfc-manager` | library | Updater and module manager in one module. Registry/GitHub client, version tracking, install/uninstall, staged updates and activation, rollback, building environments with `uv`, generic launcher logic |
+| `xfc-cli` | entrypoint | The CLI. Also exposes `xfc modules …` and `xfc config …` |
+| `xfc-format-<name>` | format | Defines one internal format: spec, stdlib-only Python API, conformance tests (§7b) |
+| `xfc-conv-<name>` | converter | One repo per converter (e.g. `xfc-conv-pillow`, `xfc-conv-ffmpeg`, `xfc-conv-pandoc`) |
+| `xfc-registry` | infra | Registry source files, CI that builds `index.json`, and a web viewer on GitHub Pages |
+| `xfc-launcher-stub` | infra | Tiny native launcher binary for executables (§11) |
+| `xfc-module-template` | infra | GitHub *template repo* for new modules, with pyproject, CI and tests already set up |
+| `xfc-distribution` | infra | Builds installers and portable bundles |
+| `xfc-dev` | infra | Workspace tool: clone all repos, scaffold/publish modules, release, repo settings |
+| `xfc-docs` | infra | This documentation |
+| `.github` | infra | Org-wide **reusable workflows** (`release-module.yml`, `test-module.yml`) and issue templates |
+
+Module IDs: `xfc.core`, `xfc.manager`, `entry.cli`, `conv.pillow`, …
+
+A future entry point (GUI, tray app, web UI…) is just another `entrypoint`-kind repo plus a registry entry.
+
+## 2. Installed layout — portable, root = where the user put it
+
+**Root discovery:** the launcher resolves its own real path, and that directory is the root. The root is then passed to every child process (`XFC_ROOT`). Nothing is written outside the root: no OS registry entries, no fixed paths, no environment setup needed. Installers may *suggest* a default location, but the program doesn't care where it lives. The root can be moved, copied to a USB stick, and so on; see "Relocation" in §8. `installed.json` stores only relative paths.
+
+```
+<root>/
+├─ xfc-cli(.exe)                  ← root launcher for entry.cli
+├─ runtime/
+│  ├─ uv(.exe)
+│  └─ python-3.13.x/              ← uv-managed CPython (versioned dir, swappable)
+├─ modules/
+│  ├─ xfc/core/1.3.0/src/                     ← stdlib-only, no venv
+│  ├─ xfc/manager/2.1.0/src/
+│  ├─ entry/cli/1.5.0/{src/, .venv/, pyproject.toml, pylock.toml}
+│  ├─ conv/pillow/1.4.0/{src/, .venv/, …}
+│  └─ conv/pillow/1.5.0/{…}       ← staged next version, sitting beside the active one
+├─ config/<module-id>.toml        ← per-module config (survives updates)
+├─ data/<module-id>/              ← per-module persistent data
+├─ cache/{uv/, downloads/, jobs/, <module-id>/}
+├─ state/
+│  ├─ installed.json              ← versions: active + staged (§4)
+│  ├─ index-cache/                ← cached registry indexes + ETags
+│  ├─ instances/<pid>.lock        ← running instances + the versions each one uses
+│  └─ restart.json                ← restart request (§10)
+└─ logs/
+```
+
+**Each version gets its own directory.** This is what makes updating safe while the program is running: a new version is built *next to* the one in use, and switching to it ("activation") only changes a pointer in `installed.json`.
+
+## 3. Module contract (manifest = `pyproject.toml`)
+
+Each repo is a normal Python project. XFC metadata goes in `[tool.xfc]`.
+
+```toml
+[project]
+name = "xfc-conv-pillow"
+version = "1.4.0"                       # must equal the git tag (CI enforces)
+requires-python = ">=3.13"
+dependencies = ["Pillow>=10", "pillow-heif>=0.16"]   # the module's own packages
+
+[tool.xfc]
+id = "conv.pillow"
+kind = "converter"                      # core | manager | entrypoint | converter | format | library
+requires = { "xfc.core" = ">=1.2,<2" }
+platforms = ["windows", "linux", "macos"]
+
+[tool.xfc.converter]
+entry = "xfc_conv_pillow.plugin:PillowConverter"     # imported lazily, inside a worker
+
+[[tool.xfc.formats]]                    # §7
+id = "image/webp"
+extensions = ["webp"]
+magic = [{ offset = 0, hex = "52494646" }, { offset = 8, hex = "57454250" }]
+label = "WebP image"
+
+[[tool.xfc.conversions]]
+from = ["image/png", "image/jpeg", "image/webp", "image/heic"]
+to   = ["image/png", "image/jpeg", "image/webp"]
+cost = 1
+options = "xfc_conv_pillow.options:SCHEMA"           # per-job options schema
+
+[tool.xfc.config]                       # per-module persistent config (§6)
+schema-version = 1
+[tool.xfc.config.fields]
+default_jpeg_quality = { type = "int", default = 90, min = 1, max = 100, label = "Default JPEG quality" }
+
+# entrypoint modules instead have:
+# [tool.xfc.entrypoint]
+# launcher = "xfc-cli"        # name of the root launcher file
+# target = "xfc_cli.main:run"
+# windowed = false
+```
+
+**Converter API (in `xfc-core`)**: an abstract `Converter` with
+- `probe() -> Availability`: checks e.g. that the `ffmpeg` binary or a codec is present;
+- `convert(job, progress) -> Result`.
+
+Job options and module config both use a **declarative schema** (types, defaults, ranges, enums, labels). Entry points render them generically: the CLI as `--opt key=value` flags, a future GUI as forms. Entry points never need to know anything specific about a converter.
+
+**Converters run in worker subprocesses.** A worker is `runtime/python -I -m xfc_core.boot conv.pillow@1.4.0`, and it talks JSON lines over stdio (`probe`, `convert`, `progress`, `cancel`, `result`). This gives:
+- dependency isolation (conflicting package versions across converters are fine);
+- crash isolation and cancel;
+- a running process never holds files of a version it isn't using.
+
+Core plans conversions from manifests alone, without importing converter code.
+
+**How file data moves: paths, not bytes.** The stdio channel only carries small JSON control messages. File content never goes through it.
+- The host creates a job temp dir `cache/jobs/<job-id>/`. The worker receives an absolute input path and an output path inside the job dir (or an output *dir* for converters that produce several files).
+- The worker opens and writes the files itself, then replies with `result {outputs: [...]}`. The host validates the result (exists, non-empty, format detection matches the target) and moves it to the user's destination with an atomic rename (or copy + rename across filesystems). An interrupted job never leaves a half-written file at the destination.
+- In a multi-hop route, each intermediate file goes into the job dir and is the next worker's input. On success, cancel or crash, the host deletes the job dir.
+- Input from stdin / output to stdout (`xfc convert - -t png`) is spooled to a temp file by the host by default. Converters that set `streaming = true` in the manifest get pipe paths/handles instead.
+- To keep the protocol safe, the worker immediately moves the protocol onto a duplicated stdout file descriptor (fd) and points `sys.stdout` and fd 1 at stderr. Stray prints from libraries or native code then can't corrupt the JSON stream.
+- Cancel: send `cancel`, then terminate the worker after a timeout, then remove the job dir.
+- Large in-memory transfer (shared memory) is deliberately not used. File paths are simpler, work for every library (most only accept paths), and cost nothing extra because the data has to be read from and written to disk anyway.
+
+**Adding a converter means adding a registry entry.** The repo follows the template, and nothing else in the system changes.
+
+## 4. Versions & releases
+
+**Each repo controls its own releases.** Pushing a tag `vX.Y.Z` triggers the org's reusable `release-module.yml` workflow:
+1. Run tests plus the core **conformance suite** (`xfc_core.testing`: manifest valid, probe works, sample conversions succeed).
+2. Check that the tag equals `project.version`.
+3. Generate `pylock.toml` (PEP 751, via `uv lock` + `uv export --format pylock.toml`) so installs are reproducible.
+4. Upload release assets: `module.zip`, `xfc-manifest.json` (the normalized manifest, readable without downloading the zip) and `SHA256SUMS`.
+5. Optionally attach a build-provenance attestation.
+6. Send a `repository_dispatch` to `xfc-registry` so the index refreshes immediately.
+
+GitHub pre-releases become a **beta channel**. Core exports `API_VERSION`, and modules constrain `xfc.core` with a version range.
+
+**Installed state** lives in `state/installed.json`, written atomically (temp file + rename) under a file lock. Per module it records:
+- `active`: version, tag, source, repo, sha256, lock hash;
+- `staged`: same fields, or null;
+- `previous`: kept for rollback;
+- `pinned`, `channel`, `installed_at`.
+
+**Remote versions** come from the aggregated registry `index.json` (§5), which is one request. Custom or private repos that aren't in an index are read with `GET /repos/{o}/{r}/releases`. Both use **ETag conditional requests**, and a `304` doesn't count against rate limits.
+
+## 5. Central registry (`xfc-registry`)
+
+- **Source of truth:** one file per module, `modules/<id>.toml`, with id, kind, repo, description, tags, `default` (install on first run), platforms, deprecated and maintainers.
+- **PR CI:** validates the schema, checks that the repo exists and its latest release manifest is valid, and lints format declarations (§7).
+- **Automatic index build:** runs hourly, on `repository_dispatch` from module releases, and on every merge. It produces `index.json` on GitHub Pages containing:
+  - the registry entries;
+  - each module's latest N releases (asset URLs, sha256, manifest);
+  - an aggregated catalog of formats and conversions.
+- **Optional auto-discovery:** org repos with the topic `xfc-module` are proposed as PRs.
+- **Viewing and editing beyond a raw file:**
+  - a static **web viewer** on Pages: searchable table, per-module pages, and a "which module converts X → Y?" lookup;
+  - a GitHub **Issue Form** "Register / update module": an Action parses it and opens the PR for you;
+  - `xfc modules search / info` in the CLI.
+
+## 6. Per-module config, custom sources & tokens
+
+**Every module has its own config:** `config/<module-id>.toml`, stored outside the versioned dirs so it survives updates.
+- Core gives each module a `ModuleContext` with `ctx.config` (validated against the module's `[tool.xfc.config]` schema, with defaults filled in), `ctx.data_dir`, `ctx.cache_dir` and `ctx.log`.
+- When `schema-version` increases, the module's optional `migrate_config(old, from_version)` hook runs during activation.
+- The CLI offers generic `xfc config list | get | set <module-id> <key> [value]`.
+- `xfc modules uninstall` keeps config and data unless you pass `--purge`.
+
+**Custom sources and tokens are simply the manager's own config** (`config/xfc.manager.toml`):
+
+```toml
+[[registry]]                      # the official registry is implicit, priority 0
+name = "company"
+index = "https://raw.githubusercontent.com/acme/xfc-registry/main/index.json"
+priority = 10
+token = "env:ACME_GH_TOKEN"       # env:… | keyring:… | file:…
+
+[[module]]                        # add or override a single repo, no index needed
+id = "conv.pillow"
+repo = "me/xfc-conv-pillow-fork"
+channel = "beta"
+token = "keyring:github-me"
+
+[github]
+token = "env:XFC_GITHUB_TOKEN"    # default token (raises rate limit, needed for private repos)
+```
+
+- **Merge rule:** registries load in ascending priority, then single `[[module]]` entries. A **duplicate id replaces the whole entry**; new ids are appended. `installed.json` records each module's source, so its updates keep coming from the override.
+- Overriding `xfc.core`, `xfc.manager` or an entry point requires explicit confirmation.
+- Private assets are downloaded through the API asset URL with `Accept: application/octet-stream` and the token.
+- Token storage, in order: env var → OS keyring (if the optional `keyring` module is present) → `config/secrets.toml` with mode `0600`.
+- A `path:` source (`xfc modules link ./xfc-conv-foo`) gives an editable install for development.
+
+## 7. Formats without a central list
+
+- **A format's identity is its MIME type.** MIME is an external, already standardized namespace: `image/png`, `application/vnd.*`, and `application/x-…` for everything else. Because the namespace isn't ours, we don't need to own a list.
+- Each module declares the formats it uses: extensions, magic-byte signatures, label, category, `aliases` (e.g. `image/jpg`), and an optional `parent` "is-a" link (e.g. `application/geo+json` → `application/json`).
+- At runtime, core **merges the declarations of all installed modules** into one catalog. Extensions and signatures are combined, and the richest label wins.
+- **Detection order:** magic bytes, then extension, then the parent chain.
+- Variants (codec, compression, page size) are **options**, not separate formats.
+- **Conversion graph:** nodes are formats and edges are declared conversions weighted by `cost`. Dijkstra finds multi-hop routes (e.g. `docx → pdf → png`), with temp files between the hops.
+- The registry index carries a **derived** catalog. It isn't authoritative, but it lets the CLI suggest "install `conv.pillow` to convert HEIC → JPG". Registry CI warns when two modules declare the same format in conflicting ways.
+
+## 7b. Internal formats (intermediate representations)
+
+**Purpose:** with N input formats and M output formats, converters no longer need N×M direct pairs. A converter can be just a *decoder* (file → internal) or just an *encoder* (internal → file). These are the simplest possible converters to write, and the planner chains them automatically: `heic → [raster] → webp`.
+
+**Definition: no central list.** Each internal format is owned by a new module kind, **`format`**, e.g. repo `xfc-format-raster`, id `fmt.raster`:
+- Its manifest declares `[[tool.xfc.formats]] id = "xfc/raster", internal = true, version = 1`.
+- It contains:
+  - the **spec** (the data model);
+  - a tiny **stdlib-only Python API** (dataclasses with `meta` + named buffers);
+  - optional helpers (e.g. `to_numpy()`, used only if numpy is present);
+  - **conformance tests** that converters run in CI.
+- Converters that use it declare `requires = { "fmt.raster" = ">=1,<2" }`. At boot it is put on the path like core: one copy, no venv.
+- The format is SemVer'd like any module. A major bump means a new format id (`xfc/raster;v=2`); the format module may ship adapters between versions.
+- Where a good open standard exists, the format module adopts it rather than inventing one:
+
+| Internal format | Contents |
+|---|---|
+| `xfc/raster` | width, height, channels / mode, bit depth, ICC profile, frames/pages, EXIF/XMP, pixel buffers |
+| `xfc/document` | rich-text tree; adopting the pandoc JSON AST is recommended |
+| `xfc/table` | Apache Arrow IPC (zero-copy, schema included) |
+| `xfc/audio` | PCM buffers + sample rate / channel layout; streamed |
+| `xfc/video` | raw frame stream + audio stream; streamed |
+
+**Planner rules:**
+- `internal = true` formats are **never** a source or target of a user request.
+- They are never detected from files.
+- They can only appear as intermediate nodes in the graph.
+- Direct file→file edges are still allowed and win when their cost is lower, e.g. a lossless re-mux.
+- Format modules may declare *features* (alpha, layers, styling…). Converters declare which features they keep, so the planner can warn: "route drops metadata".
+
+**Converter API extension:** a job's input or output may be an **object** instead of a path. A decoder implements `convert(job)` and returns a `Raster` object. An encoder receives `job.input` already as a `Raster` object. The converter never deals with transport; core handles it.
+
+**Transport between processes: nothing goes to disk in the normal case.** Every internal object is serialized as *JSON metadata + named binary buffers*:
+1. **Same module, both hops → fused.** The planner runs both hops in one worker and passes the Python object directly: zero copies, zero serialization. Example: decoding and encoding are both done by `conv.pillow`.
+2. **Different modules, sized data (images, tables, documents) → shared memory.**
+   - The producer writes the buffers into `multiprocessing.shared_memory` segments named `xfc-<job>-<n>`, created with `track=False`, which needs Python ≥ 3.13.
+   - It sends only `{meta, buffers: [{name, shm, offset, size}]}` over the control channel.
+   - The consumer attaches and reads in place (`memoryview` / `numpy.frombuffer`): zero copies.
+   - The **host owns the lifetime**: it unlinks segments after the consumer finishes, and its cleanup step deletes leftover `xfc-<job>-*` segments after a crash.
+3. **Streaming kinds (audio/video, or anything larger than a configured threshold) → pipe.**
+   - Both workers run at the same time, connected by a named pipe that the host creates: a FIFO on POSIX, `\\.\pipe\xfc-<job>` on Windows. The worker still just gets a path, as in "paths, not bytes" (§3).
+   - The data is framed as a sequence of `meta + buffers` chunks.
+   - Memory use stays bounded no matter how long the video is.
+4. **Fallback → memory-mapped file** in the job dir. It's used when shared memory is unavailable or too small, e.g. `/dev/shm` is limited to 64 MB in Docker. The OS page cache usually keeps it in RAM anyway.
+
+The transport is chosen per hop by core, based on fusion, the format's `streaming` flag, the data size and the platform. The converter code is the same in every case.
+
+## 8. Python environments with shared packages
+
+**`uv` is the engine**, so there's no hand-written package store:
+- **One venv per module version** (`modules/<kind>/<name>/<ver>/.venv`). Each module has fully isolated dependency sets.
+- **Each package is downloaded and stored once.** `UV_CACHE_DIR=<root>/cache/uv` is on the same filesystem, so uv **hardlinks** files from its cache into each venv (on macOS it uses clonefile). Every module still has its own package list.
+- Each venv is installed from the module's shipped `pylock.toml`, falling back to resolving `[project.dependencies]`.
+- **Venvs serve only as package containers and are never executed.** Every process is started as `runtime/python -I -m xfc_core.boot <module>@<ver>`. The boot step:
+  - runs `site.addsitedir(<that venv's site-packages>)`, which also processes `.pth` files;
+  - adds the module's `src` and the active core `src` to the path.
+
+  This keeps everything **relocatable**, because paths are computed from the root at start. It also means core exists once and doesn't need `.pth` links.
+- **Relocation:** if the root moves, nothing breaks. `installed.json` stores the last-seen root. On mismatch, the launcher runs a quick `repair`, which fixes `pyvenv.cfg` for the rare package that inspects `sys.prefix`. Moving the root to another filesystem turns hardlinks into copies; `xfc modules repair --relink` dedupes them again.
+- If a module update doesn't change its lock hash, the new version reuses (hardlinks) the existing venv.
+- `xfc modules gc` removes unused versions, backups and the stale uv cache.
+
+## 9. Manager = updater + module manager (a library)
+
+Public API, used by entry points and the launcher:
+- `check_updates(ids=None) -> list[Update]`. Cheap (ETag-cached), safe to call at any time and from a background thread. Each `Update` carries id, from/to versions, changelog URL, whether it needs a restart, and dependants.
+- `stage(updates, progress) -> StageResult`. Applies updates **without disturbing the running instance**. Per module it:
+  1. downloads;
+  2. verifies sha256 (and attestation);
+  3. extracts to a **new version dir**;
+  4. builds that version's venv;
+  5. probes it;
+  6. marks it `staged` in `installed.json`.
+
+  The files of the active version are never touched.
+- `activate(ids|all_staged, live_ok=False)`. Flips `staged` → `active` (atomic pointer change) and runs config migrations. `live_ok=True` is safe for converters, because already-running processes keep their own snapshot of versions (see below).
+- `restart(argv=None, resume_state=None)`. See §10.
+- `install(ids)`, `uninstall(ids)`, `rollback(id)`, `pin`, `verify()`, `repair()`, `gc()`, `link(path)`, `search()`, `info()`.
+- **Resolver:** picks the newest release in the channel that satisfies all `requires` constraints and the platform. It works greedily and backtracks on conflict. Updates that would break dependants are held back, or the dependants are included in the same update.
+- **Version snapshot per process:** every process records the versions it started with in `state/instances/<pid>.lock`. The workers a process spawns use that same snapshot, so core and the worker protocol always match. `gc` never deletes a version that any live instance lists.
+
+## 10. Update flow (decided by the entry point) & launchers
+
+**Update flow** (the entry point is in control):
+1. The entry point calls `manager.check_updates()` whenever it likes: at start in the background, on `xfc modules check`, and so on.
+2. The entry point picks which updates to apply, based on its own config policy and/or by asking the user.
+3. The entry point calls `manager.stage(chosen)`. New versions are built beside the running ones, so nothing in use changes.
+4. The entry point decides when they take effect:
+   - **now, without restart:** call `activate([...converters], live_ok=True)`. New conversions use the new version.
+   - **now, with restart:** call `manager.restart(argv, resume_state)`.
+   - **on next start:** do nothing. The launcher activates staged versions before the next start.
+5. `restart()` writes `state/restart.json` (argv plus optional resume state) and exits with code **75**. The launcher, which is the parent process, sees code 75, activates everything staged, and relaunches the entry point. If there's no launcher parent (e.g. a dev run), `restart()` starts the root launcher detached and then exits.
+
+**Root launcher** (generic logic in `xfc_manager.launch`; the entry module's manifest only provides `launcher` + `target`):
+1. Find the root (own path), check for relocation (§8), and register the instance.
+2. If **no other instance is running**, activate staged versions and run `gc` on versions nothing uses. Otherwise leave them staged; it's safe to try again later.
+3. If the manager, core or launcher itself was just activated, re-exec the launcher so it runs the new code before starting the entry point.
+4. Start the entry point: `runtime/python -I -m xfc_core.boot entry.cli@<ver> …args`, then wait.
+5. On exit code 75, go to step 2 and relaunch with the stored argv. If the updated entry point crashes within N seconds, offer `manager.rollback()`.
+
+**The files the running process holds** are only ever replaced through version dirs:
+- the root launcher file is replaced at activation. On Windows the running `.exe` is first renamed to `.old` (rename is allowed while it runs, overwrite isn't), then the new file is written; `.old` is deleted next start.
+- the Python runtime is upgraded as a new `runtime/python-X.Y.Z/` dir, then the pointer is switched.
+
+## 11. Building executables while staying modular
+
+**Freeze only the bootstrap, never the modules:**
+- **`xfc-launcher-stub`** is a ~100-line native binary (Rust recommended), built once per OS and architecture and renamed for each entry point.
+  - It reads its own name (`xfc-cli.exe`), finds the root next to itself, and execs `runtime/python-…/python -I -m xfc_manager.launch entry.cli …`.
+  - It has no other logic, so it almost never changes. It's the only binary to code-sign (Authenticode / notarization).
+  - On Linux/macOS a shell script can be used instead.
+- **`xfc-distribution` CI** produces, per platform:
+  1. **Portable bundle (zip/tar):** CI runs the manager to fill a complete root (stub + uv + runtime + default modules + venvs). Unpack it anywhere and run it.
+  2. **Online installer** (Inno Setup / NSIS / `.pkg`): contains only the stub + uv. It *suggests* a default location (any writable folder works), and on first run it bootstraps the runtime and the `default = true` modules from the index.
+- On macOS a minimal `.app` wrapper (with the stub in `Contents/MacOS`) is only needed for future GUI entry points. Avoid AppImage/Flatpak, because their read-only images conflict with self-update.
+
+## 12. Development workflow
+- Start a new converter from `xfc-module-template` + `copier` in one command.
+- An `xfc-dev` script clones all repos side by side, creates a dev root, and runs `xfc modules link` on each, giving editable installs across repos.
+- Each repo's workflows are a ~5-line call into the `.github` reusable workflows, so CI is identical everywhere.
+
+## 13. Phased roadmap
+0. **Foundations:** org, reusable workflows, template repo, registry skeleton.
+1. **Core:** format model and catalog merge, detection, graph planner, `Converter` API, option/config schema, `ModuleContext`, `boot`, worker protocol, conformance suite. Plus `conv.pillow` and a minimal CLI running from a dev checkout.
+2. **Manager:** index/GitHub client with ETags, `installed.json`, resolver, uv venvs, the `check_updates / stage / activate / rollback` flow, relocation handling.
+3. **Launcher:** root discovery, instance tracking, restart (exit code 75), activation at start, self-update via re-exec.
+4. **Registry automation:** index builder, Pages viewer, Issue Form flow, custom sources and tokens.
+5. **Distribution:** native stub, portable bundles, installers, signing.
+
+## Acceptance tests (per milestone)
+- **Core:**
+  - Unit tests: format merging, detection (magic vs extension), multi-hop routes, config schema validation and migration.
+  - The conformance suite passes for `conv.pillow`.
+  - PNG→WebP works through a worker.
+- **Manager:** integration tests against a local HTTP fixture serving a fake `index.json` plus release assets.
+  - Staging while a fake instance is running leaves its version dir untouched.
+  - A sha256 mismatch aborts without any change.
+  - Two modules with conflicting deps both work.
+  - Hardlink/inode checks prove shared packages exist only once on disk.
+  - A custom source with a duplicate id overrides the official entry.
+  - A private repo works with a token.
+- **Launcher:**
+  - stage + `restart()` → the new version runs with the same args;
+  - stage with no restart → the next start activates it;
+  - two instances running → activation is deferred;
+  - killing the process during staging → the active version is intact;
+  - moving the root folder → it still runs;
+  - on Windows, launcher self-replacement works.
+- **Registry (key modularity test):** a PR adding `modules/conv.foo.toml` passes CI. After merge, `xfc modules install conv.foo` works with **no change in any other repo**.
+- **Distribution:** on clean Windows, macOS and Linux VMs, the portable bundle runs from an arbitrary folder with no system Python, and the online installer bootstraps and self-updates.
+
+## Defaults
+Python 3.13+ runtime managed by uv (needed for `SharedMemory(track=False)`) · Rust for the native stub · stable/beta channels via GitHub pre-releases · CLI is the only entry point for now.
