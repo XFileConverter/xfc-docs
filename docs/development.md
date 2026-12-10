@@ -62,14 +62,13 @@ After changing xfc-module-template, apply the change to existing modules:
 
 ## Writing these docs
 
-The site is built with [MkDocs](https://www.mkdocs.org) and
-[Material for MkDocs](https://squidfunk.github.io/mkdocs-material/) from the
-[xfc-docs](https://github.com/XFileConverter/xfc-docs) repository. Pages are Markdown files in
+The site is built with [Zensical](https://zensical.org) from the
+[xfc-docs](https://github.com/XFileConverter/xfc-docs) repository (configuration: `zensical.toml`). Pages are Markdown files in
 `docs/`; diagrams can be written in [Mermaid](https://mermaid.js.org) code blocks.
 
 ```sh
 cd xfc-docs
-uv run mkdocs serve        # live preview at http://127.0.0.1:8000
+uv run zensical serve      # live preview at http://localhost:8000
 ```
 
 Every push to `main` rebuilds and publishes the site. Every page has an edit button that opens the

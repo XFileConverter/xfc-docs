@@ -147,7 +147,9 @@ tests/              pytest
 
 1. **Organization settings → Actions → General:**
    - Workflow permissions: *Read repository contents*.
-   - Allowed actions: GitHub-made actions, actions from the org, plus `astral-sh/setup-uv`.
+   - Allowed actions: GitHub-made actions, actions from the org, plus `astral-sh/setup-uv@*`.
+     setup-uv publishes only exact, immutable versions (no `@v10` tag), so workflows pin e.g.
+     `astral-sh/setup-uv@v10.4.2` and Dependabot bumps it.
 2. **`xfc-bot` GitHub App** (needed for cross-repo automation):
    1. Organization settings → Developer settings → GitHub Apps → *New GitHub App*. Use any
       homepage URL and turn webhooks off.
@@ -155,9 +157,17 @@ tests/              pytest
       Metadata *Read*.
    3. Install it on the organization, for the repository `xfc-registry` only.
    4. Generate a private key.
-   5. In organization settings → Secrets and variables → Actions, add:
-      - variable `XFC_BOT_APP_ID` = the app's ID;
+   5. In organization settings → Secrets and variables → Actions, add, both with
+      *Repository access: All repositories*:
+      - variable `XFC_BOT_CLIENT_ID` = the app's **Client ID** (starts with `Iv`; the numeric
+        App ID is deprecated in `actions/create-github-app-token`);
       - secret `XFC_BOT_PRIVATE_KEY` = the private key file's contents.
+
+   Every module repo needs them, because the release workflow runs in the module repo, and
+   new module repos keep appearing. That's why access is "All repositories". The app can only
+   touch `xfc-registry`, and that repo's `main` requires pull requests (bot included), so a
+   leaked key could at most propose a registry change. Secrets are never given to workflows
+   from forks or Dependabot.
 
    Without the app, releases still work but don't notify the registry (it rebuilds hourly), and
    registry issue forms can't open pull requests.

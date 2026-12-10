@@ -2,12 +2,12 @@
 
 Source of the XFileConverter documentation: **<https://xfileconverter.github.io/xfc-docs/>**
 
-Pages are Markdown files in [`docs/`](docs/), built with MkDocs + Material for MkDocs.
+Pages are Markdown files in [`docs/`](docs/), built with [Zensical](https://zensical.org) (configured in [`zensical.toml`](zensical.toml)).
 Every push to `main` publishes the site (see [`.github/workflows/docs.yml`](.github/workflows/docs.yml)).
 
 ```sh
-uv run mkdocs serve           # live preview at http://127.0.0.1:8000
-uv run mkdocs build --strict  # what CI runs
+uv run zensical serve           # live preview at http://localhost:8000
+uv run zensical build --strict  # what CI runs
 ```
 
-Add a page by creating `docs/<name>.md` and listing it under `nav:` in [`mkdocs.yml`](mkdocs.yml).
+Add a page by creating `docs/<name>.md` and listing it in `nav` in [`zensical.toml`](zensical.toml).
