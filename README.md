@@ -1,24 +1,13 @@
-# XFileConverter documentation
+# xfc-docs
 
-- [**Architecture**](architecture.md): how the system is put together. Covers modules, layout,
-  manifests, registry, environments, updates, internal formats and distribution.
-- [**Conventions**](conventions.md): naming, versions and releases, the full manifest
-  reference, repository layout and organization setup.
+Source of the XFileConverter documentation: **<https://xfileconverter.github.io/xfc-docs/>**
 
-## Repositories
-
-| Repository | Purpose |
-|---|---|
-| [.github](https://github.com/XFileConverter/.github) | Reusable CI/release workflows, CI scripts, org defaults |
-| [xfc-module-template](https://github.com/XFileConverter/xfc-module-template) | Copier template for every module |
-| [xfc-registry](https://github.com/XFileConverter/xfc-registry) | The list of installable modules ([browse](https://xfileconverter.github.io/xfc-registry/)) |
-| [xfc-dev](https://github.com/XFileConverter/xfc-dev) | Workspace tool for developers |
-| xfc-core, xfc-manager, xfc-cli, xfc-conv-*, xfc-format-* | The modules (created with `xfcdev.py new-module`) |
-
-## Quick start for developers
+Pages are Markdown files in [`docs/`](docs/), built with MkDocs + Material for MkDocs.
+Every push to `main` publishes the site (see [`.github/workflows/docs.yml`](.github/workflows/docs.yml)).
 
 ```sh
-mkdir XFileConverter && cd XFileConverter
-gh repo clone XFileConverter/xfc-dev
-./xfc-dev/xfcdev.py clone-all
+uv run mkdocs serve           # live preview at http://127.0.0.1:8000
+uv run mkdocs build --strict  # what CI runs
 ```
+
+Add a page by creating `docs/<name>.md` and listing it under `nav:` in [`mkdocs.yml`](mkdocs.yml).

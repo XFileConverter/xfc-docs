@@ -1,0 +1,48 @@
+# XFileConverter
+
+XFileConverter is a universal file converter made of independent, self-updating modules.
+Core, manager, CLI, every converter and every internal format each live in their own
+repository, release independently, and are installed and updated by the manager from a central
+[registry](https://xfileconverter.github.io/xfc-registry/).
+
+```mermaid
+flowchart LR
+    subgraph GitHub["GitHub organization"]
+        REG["xfc-registry<br/>modules/*.toml → index.json"]
+        MODS["module repos<br/>xfc-core, xfc-cli, xfc-conv-*, …"]
+    end
+    MODS -- "tag vX.Y.Z → release<br/>module.zip + xfc-manifest.json" --> REG
+    subgraph Install["Installation (any folder)"]
+        L["launcher"] --> E["entry point (CLI)"]
+        E -- "check / stage / activate" --> M["manager"]
+        E --> C["core: planner + workers"]
+        C --> W1["converter worker"] & W2["converter worker"]
+    end
+    M -- "reads index.json,<br/>downloads releases" --> REG
+```
+
+## Where to start
+
+<div class="grid cards" markdown>
+
+- **[Architecture](architecture.md)**: how the system fits together: modules, installed layout,
+  manifests, registry, environments, updates, internal formats, executables.
+- **[Conventions](conventions.md)**: naming, versions and releases, the full manifest
+  reference, repository layout, organization setup.
+- **[Development](development.md)**: setting up the workspace, creating a module,
+  releasing it.
+- **[Module registry](https://xfileconverter.github.io/xfc-registry/)**: browse installable
+  modules and find which ones convert X to Y.
+
+</div>
+
+## Repositories
+
+| Repository | Purpose |
+|---|---|
+| [.github](https://github.com/XFileConverter/.github) | Reusable CI/release workflows, CI scripts, org defaults |
+| [xfc-module-template](https://github.com/XFileConverter/xfc-module-template) | Copier template for every module |
+| [xfc-registry](https://github.com/XFileConverter/xfc-registry) | The list of installable modules |
+| [xfc-dev](https://github.com/XFileConverter/xfc-dev) | Workspace tool for developers |
+| [xfc-docs](https://github.com/XFileConverter/xfc-docs) | This site |
+| xfc-core, xfc-manager, xfc-cli, xfc-conv-\*, xfc-format-\* | The modules |
