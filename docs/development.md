@@ -28,7 +28,18 @@ standard settings. Then:
 
 1. Fill in `[tool.xfc]` in `pyproject.toml` (formats, conversions, config). See the
    [manifest reference](conventions.md#manifest-reference-pyprojecttoml-schema-1).
-2. Implement the code in `src/<package>/` and add tests.
+2. Implement the code in `src/<package>/` and add tests. Converters add the conformance suite in
+   `tests/test_conformance.py` and sample files in `tests/samples/`:
+
+    ```python
+    from xfc_core.testing import conformance_tests
+
+    globals().update(conformance_tests())
+    ```
+
+    It starts the module in real workers and runs every declared conversion that has a sample of
+    its source format. Format modules the converter requires are found as sibling checkouts
+    (`../xfc-format-raster`).
 3. Release it (below).
 4. Register it: open a
    [registry request](https://github.com/XFileConverter/xfc-registry/issues/new?template=register-module.yml)
@@ -41,6 +52,19 @@ uv sync                          # dev environment (includes xfc-core from git)
 uv run pytest
 uvx ruff check . && uvx ruff format .
 ```
+
+## Running everything from the workspace
+
+```sh
+./xfc-dev/xfcdev.py dev-root                                  # link every local module, uv sync them
+./xfc-dev/xfcdev.py run -- convert photo.png -t webp -O quality=80
+./xfc-dev/xfcdev.py run -- routes png webp                    # the route and its options
+```
+
+The dev root (`<workspace>/.xfc-root`) is an install root whose `state/installed.json` points at
+the local checkouts instead of downloaded versions. `run` starts the CLI the way the launcher will:
+the base Python with `-I`, core's boot shim, and each module's own `.venv` as its package
+container. Run `dev-root` again after cloning or creating a module.
 
 ## Releasing
 
