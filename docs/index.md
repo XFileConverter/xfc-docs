@@ -45,4 +45,5 @@ flowchart LR
 | [xfc-registry](https://github.com/XFileConverter/xfc-registry) | The list of installable modules |
 | [xfc-dev](https://github.com/XFileConverter/xfc-dev) | Workspace tool for developers |
 | [xfc-docs](https://github.com/XFileConverter/xfc-docs) | This site |
+| [xfileconverter.github.io](https://github.com/XFileConverter/xfileconverter.github.io) | Organization home page (for now redirects here) |
 | xfc-core, xfc-manager, xfc-cli, xfc-conv-\*, xfc-format-\* | The modules |
