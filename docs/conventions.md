@@ -3,8 +3,8 @@
 Rules every XFileConverter repository follows. CI enforces most of them. The reference
 implementation of the manifest rules below is
 [`xfc_core.manifest`](https://github.com/XFileConverter/xfc-core/blob/main/src/xfc_core/manifest.py)
-(`python -m xfc_core.manifest validate`); until core's first release, CI uses a copy in
-[`.github/ci/manifest.py`](https://github.com/XFileConverter/.github/blob/main/ci/manifest.py).
+(`python -m xfc_core.manifest validate`). CI runs it from the xfc-core release pinned in
+[`.github/ci/core-ref`](https://github.com/XFileConverter/.github/blob/main/ci/core-ref).
 
 ## Names
 
