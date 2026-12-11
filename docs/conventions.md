@@ -165,7 +165,9 @@ tests/              pytest
 - **Development dependencies:** `xfc-core` is a dev-only dependency taken from git. At runtime the
   manager provides core, so it must not be in `project.dependencies`.
 - **Lint:** ruff, line length 100, target Python 3.13.
-- **Tests:** CI runs them on Linux, macOS and Windows with Python 3.13 and 3.14.
+- **Tests:** CI runs them on Linux, macOS and Windows with Python 3.13 and 3.14. macOS is
+  **advisory**: its runners are scarce and often time out, so a macOS failure is a warning and never
+  fails CI. A release waits only for Linux and Windows; the macOS tests run beside it.
 
 ## Organization setup (one-time, done by an org owner)
 
