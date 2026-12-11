@@ -165,7 +165,6 @@ GitHub pre-releases become a **beta channel**. Modules constrain `xfc.core` with
   - the registry entries;
   - each module's latest N releases (asset URLs, sha256, manifest);
   - an aggregated catalog of formats and conversions.
-- **Optional auto-discovery:** org repos with the topic `xfc-module` are proposed as PRs.
 - **Viewing and editing beyond a raw file:**
   - a static **web viewer** on Pages: searchable table, per-module pages, and a "which module converts X → Y?" lookup;
   - a GitHub **Issue Form** "Register / update module": an Action parses it and opens the PR for you;
@@ -334,7 +333,7 @@ Public API, used by entry points and the launcher:
 **Freeze only the bootstrap, never the modules:**
 - **`xfc-launcher-stub`** is a ~100-line native binary (Rust recommended), built once per OS and architecture and renamed for each entry point.
   - It reads its own name (`xfc-cli.exe`), finds the root next to itself, reads `state/launch.ptr`, sets `XFC_ROOT` and execs `<python> -I -c "<launch shim>" <core src> <manager src> -- entry.cli …args`, exactly like the scripts (§10).
-  - It has no other logic, so it almost never changes. It's the only binary to code-sign (Authenticode / notarization).
+  - It has no other logic, so it almost never changes. It is not code-signed (decided: no paid certificates or identity procedures), so the OS may warn about it.
   - On Linux/macOS a shell script can be used instead.
 - **`xfc-distribution` CI** produces, per platform:
   1. **Portable bundle (zip/tar):** CI runs the manager to fill a complete root (stub + uv + runtime + default modules + venvs). Unpack it anywhere and run it.
@@ -352,8 +351,8 @@ Public API, used by entry points and the launcher:
 1. **Core:** format model and catalog merge, detection, graph planner, `Converter` API, option/config schema, `ModuleContext`, `boot`, worker protocol, conformance suite. Plus `conv.pillow` and a minimal CLI running from a dev checkout.
 2. **Manager:** index/GitHub client with ETags, custom sources and tokens, `installed.json`, resolver, uv venvs, the `check_updates / stage / activate / rollback` flow, relocation handling, `init` and a minimal launcher.
 3. **Launcher:** root discovery, instance tracking, restart (exit code 75), activation at start, self-update via re-exec.
-4. **Registry automation:** index builder, Pages viewer and Issue Form flow (done in phase 0/1); auto-discovery of `xfc-module` repos.
-5. **Distribution:** native stub, portable bundles, installers, signing.
+4. **Registry automation:** index builder, Pages viewer and Issue Form flow (done in phases 0–1). Auto-discovery of repos was dropped: a module is registered by a PR or the Issue Form.
+5. **Distribution:** native stub, portable bundles, installers, updates of uv and the Python runtime. Executables stay **unsigned**: no paid certificates or identity checks; where possible, downloads avoid the OS warnings, otherwise the OS warns once.
 
 ## Acceptance tests (per milestone)
 - **Core:**
