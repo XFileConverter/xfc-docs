@@ -37,7 +37,7 @@ globals().update(conformance_tests())
 ```
 
 ```python
-conformance_tests(samples="tests/samples", module_dir=None, modules=None) -> dict[str, Any]
+conformance_tests(samples="tests/samples", module_dir=None, modules=None, objects=None) -> dict[str, Any]
 ```
 
 | Parameter | Meaning |
@@ -45,6 +45,7 @@ conformance_tests(samples="tests/samples", module_dir=None, modules=None) -> dic
 | `samples` | Directory of sample files, relative to the module directory (or absolute) |
 | `module_dir` | The module checkout; default: the nearest directory, from the working directory upwards, whose `pyproject.toml` contains `[tool.xfc]` |
 | `modules` | `{module id: path}` of required format or library checkouts, to override the search below |
+| `objects` | `{internal format id: factory}`: input objects for conversions *out of* that format (encoders); see below (core 0.5) |
 
 It returns a fixture and three tests, which `globals().update()` hands to pytest:
 
@@ -62,11 +63,22 @@ file format with at least one sample:
 
 - if `to` is a file format, the case is that one step;
 - if `to` is internal (a decoder), the case is chained with each of this module's own
-  conversions out of that internal format into a file format (decode → encode).
+  conversions out of that internal format into a file format (decode → encode); a module that
+  only decodes gets a one-step case that checks the object it returns;
+- a conversion whose `from` is internal (an encoder) gets one case when `objects` has a factory
+  for that format. The factory is called inside the test, with the required format modules'
+  `src` on the path, and each object it returns is passed in through the file transport:
 
-Conversions into and out of internal formats are thus only tested as a chain within this
-module. A module that only decodes (`image/heic → xfc/raster`) or only encodes
-(`xfc/raster → image/…`) gets no cases from the suite; cover it with unit tests. Case ids look like `photo.jpg: image/jpeg > xfc/raster > image/png`.
+    ```python
+    def rasters():
+        from xfc_format_raster import Raster
+
+        return [Raster.single(4, 2, "RGB", bytes(24)), Raster.single(1, 1, "L", b"\x80")]
+
+    globals().update(conformance_tests(objects={"xfc/raster": rasters}))
+    ```
+
+Case ids look like `photo.jpg: image/jpeg > xfc/raster > image/png`.
 
 **What a case checks.** The steps run in the worker with default options (as one fused request,
 like the engine does for steps of one module). The final files must exist, be non-empty and

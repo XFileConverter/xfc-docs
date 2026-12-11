@@ -56,10 +56,11 @@ at once, like converters and formats; running processes keep the version they st
 
 ## Dependencies
 
-The library's own environment is never put on anyone's path: only its `src` is. Write the
-library against the standard library, or have every module that uses it list the third-party
-package in its own `project.dependencies` (and import it lazily inside the library, so a module
-that doesn't need that part doesn't need the package).
+A library may list Python packages in its own `project.dependencies`: the manager builds it an
+environment like any module's, and every process of a module that requires it gets that
+environment on its path too, after the module's own (core 0.5). If both environments contain
+the same package, the requiring module's version is the one imported, so keep version ranges
+compatible, or keep the library on the standard library where you can.
 
 ## Tests
 

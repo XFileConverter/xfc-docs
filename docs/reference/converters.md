@@ -108,6 +108,7 @@ There are no other hooks. Settings migration is a module-level function, see
 | `ctx.module_id`, `ctx.version` | This module's id and version |
 | `ctx.manifest` | The parsed manifest ([`Manifest`](api.md#xfc_core.manifest.Manifest)); e.g. `ctx.manifest.conversions[job.conversion]` |
 | `ctx.config` | This module's settings, validated, defaults filled in, read-only (see [Module settings](config.md)) |
+| `ctx.secret(key)` | A `secret = true` setting with its reference (`secret:NAME`, `env:NAME`…) resolved ([Secret values](config.md#secret-values)) |
 | `ctx.data_dir` | `<root>/data/<module id>/`: persistent data that survives updates; created on first use |
 | `ctx.cache_dir` | `<root>/cache/<module id>/`: disposable data; created on first use |
 | `ctx.log` | A `logging.Logger` named `xfc.<module id>` |

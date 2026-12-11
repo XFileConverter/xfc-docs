@@ -51,12 +51,12 @@ requirements, so the import paths of a module are:
 1. core's `src` (always first, so no module can shadow it);
 2. the module's own `src`;
 3. the `src` of every `format`, `library` and `manager` module it requires, transitively;
-4. the module's own environment (`.venv`), if it has Python dependencies.
+4. the module's own environment (`.venv`), if it has Python dependencies;
+5. the environments of those required format and library modules that have Python dependencies
+   (core 0.5; where two environments hold the same package, the module's own copy wins).
 
 Requirements of other kinds (a converter requiring another converter, say) only constrain
-versions; their code is not on the path. The environments of required formats and libraries are
-never used, which is why their code should need nothing beyond the standard library (or ask the
-requiring module to list the package in its own `project.dependencies`).
+versions; their code is not on the path.
 
 Converters, formats and libraries can be switched to a new version while another XFileConverter
 process runs; that process keeps the versions it started with. Core, the manager and entry

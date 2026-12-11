@@ -72,15 +72,28 @@ fallback for an option of the same conversion; use one or the other.
 
 ## Secret values
 
-`secret = true` only affects display: `Schema.redact()` replaces a non-empty value with `***`,
-and `xfc config list` and `get` show it masked. The value is stored in plain text in the
-module's config file.
+Declare tokens, passwords and API keys with `secret = true`. Users then store a **reference**
+instead of the value, so the module's config file never contains the secret:
 
-Token *references* such as `env:NAME`, `file:PATH`, `keyring:NAME` and `secret:NAME` (the last
-one stored in `config/secrets.toml` by `xfc modules secret set NAME`) are resolved only by the
-manager, for its own `github_token` setting and the tokens in `config/sources.toml`
-(`xfc_manager.sources.resolve_token`). Core has no API that resolves a reference inside another
-module's settings; a module that wants to accept references has to resolve them itself.
+| Reference | Resolves to |
+|---|---|
+| `secret:NAME` | `NAME` in `config/secrets.toml` (written with mode 0600 by `xfc modules secret set NAME`) |
+| `env:NAME` | the environment variable `NAME` |
+| `file:PATH` | the first line of a file (relative paths start at the root) |
+| `keyring:NAME` | the system keyring (service `xfc`), if the optional `keyring` package is importable |
+
+```sh
+xfc-cli modules secret set deepl          # asks for the value
+xfc-cli config set conv.deepl api_key secret:deepl
+```
+
+In the module, read the resolved value with `self.ctx.secret("api_key")` (`None` when empty).
+A reference that can't be resolved raises `ConfigError`, so a misconfigured secret fails
+loudly instead of silently becoming empty. A plain value still works and is returned unchanged,
+but it is stored in plain text: `xfc config set` warns about it. Display (`xfc config list`/`get`,
+`Schema.redact()`) masks plain values as `***` and shows references as they are. The resolver is
+`xfc_core.secrets.resolve(value, root)` (core 0.5); the manager resolves its own `github_token`
+the same way.
 
 ## Migrating settings
 
@@ -113,7 +126,8 @@ What happens:
 - Before activating a version that raises `schema-version`, the manager copies the current file
   to `state/config-backup/<module id>@<old version>.toml`; `xfc modules rollback` puts it back.
 
-Processes that load another module's settings, such as the CLI's `xfc config` commands, don't
-have that module's hook; if they are the first to load the settings after an update, the lenient
-migration without the hook runs. Prefer schema changes under which old values stay valid, and
-treat `migrate_config` as the place for renames and conversions that must not be lost.
+Processes that show or change *another* module's settings, such as the CLI's `xfc config`
+commands, can't import that module's hook. Before loading, they call
+`xfc_core.config.migrate_in_module(root, manifest)` (core 0.5): when the stored settings are
+older, it starts the module in core's `config` boot mode, which loads them with the module's own
+hook and saves the result. So the hook always runs, whoever reads the settings first.

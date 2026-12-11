@@ -91,10 +91,16 @@ development it is a dev dependency taken from git (see [Development](../developm
       members:
         - MigrateHook
         - load_config
+        - needs_migration
+        - migrate_in_module
         - save_config
         - set_value
         - reset_value
         - read_stored
+
+::: xfc_core.secrets
+    options:
+      heading_level: 3
 
 ## Manifests
 
