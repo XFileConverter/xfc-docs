@@ -1,6 +1,6 @@
 # Distribution design (phase 5)
 
-Status: **draft, for review** (2026-12-11). It builds on the
+Status: **accepted** (2026-12-11): all recommendations in §0 and the smaller choices. It builds on the
 [architecture](https://xfileconverter.github.io/xfc-docs/architecture/) (§11) and the launcher
 design (`xfc-manager/DESIGN-launcher.md`, L9 and L10, which moved the native stub and runtime
 updates here).
