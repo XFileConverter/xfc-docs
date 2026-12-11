@@ -40,7 +40,7 @@ A future entry point (GUI, tray app, web UI…) is just another `entrypoint`-kin
 
 ```
 <root>/
-├─ xfc-cli(.exe)                  ← root launcher for entry.cli (phase 2: xfc-cli + xfc-cli.cmd scripts)
+├─ xfc-cli(.exe)                  ← root launcher for entry.cli (until phase 5: xfc-cli + xfc-cli.cmd scripts; fixed text)
 ├─ runtime/
 │  ├─ uv(.exe)
 │  └─ python-3.13.x/              ← uv-managed CPython (versioned dir; installed.json points at it)
@@ -60,8 +60,9 @@ A future entry point (GUI, tray app, web UI…) is just another `entrypoint`-kin
 │  ├─ manager.lock                ← held during every manager operation
 │  ├─ index-cache/                ← cached registry indexes + ETags
 │  ├─ config-backup/              ← configs saved before a config-schema upgrade (§9)
+│  ├─ launch.ptr                  ← python, core src, manager src the launchers start (§10)
 │  ├─ instances/<pid>-<token>.instance.{lock,json}  ← running instances + their versions (§9)
-│  └─ restart.json                ← restart request (§10)
+│  └─ restart/<launcher token>.json  ← restart requests (§10)
 └─ logs/
 ```
 
@@ -311,26 +312,28 @@ Public API, used by entry points and the launcher:
    - **now, without restart:** call `activate([...converters], live_ok=True)`. New conversions use the new version.
    - **now, with restart:** call `manager.restart(argv, resume_state)`.
    - **on next start:** do nothing. The launcher activates staged versions before the next start.
-5. `restart()` writes `state/restart.json` (argv plus optional resume state) and exits with code **75**. The launcher, which is the parent process, sees code 75, activates everything staged, and relaunches the entry point. If there's no launcher parent (e.g. a dev run), `restart()` starts the root launcher detached and then exits.
+5. `xfc_manager.restart(argv, resume_state)` writes `state/restart/<launcher token>.json` (argv plus optional resume state) and exits with code **75**. The launcher, which is the parent process, sees code 75 *and* its restart file, activates everything staged, and relaunches the entry point; `xfc_manager.resume_state()` gives the new process the resume state. A bare 75 without the file is passed through, and more than 5 restarts a minute stop with an error. If there's no launcher parent (e.g. a dev run), `restart()` starts the root launcher detached and then exits.
 
 **The CLI's policy:** `xfc modules check` lists updates; `xfc modules update [ID…]` stages them and activates converters, formats and libraries at once, core, manager and the CLI only when no other instance runs (otherwise at the next start). Every `check_interval_hours` (default 24, `0` = never) other commands check in the background and print one line when updates exist; nothing is installed on its own.
 
 **Root launcher** (generic logic in `xfc_manager.launch`; the entry module's manifest only provides `launcher` + `target`):
-1. Find the root (own path), check for relocation (§8), and register the instance.
-2. If **no other instance is running**, activate staged versions and run `gc` on versions nothing uses. Otherwise leave them staged; it's safe to try again later.
-3. If the manager, core or launcher itself was just activated, re-exec the launcher so it runs the new code before starting the entry point.
-4. Start the entry point: `runtime/python -I -c "<boot shim>" <core src> entry entry.cli@<ver> -- …args`, then wait.
-5. On exit code 75, go to step 2 and relaunch with the stored argv. If the updated entry point crashes within N seconds, offer `manager.rollback()`.
+0. The launcher file (script or stub) finds the root from its own real path, reads `state/launch.ptr` (a header line, then the interpreter, core `src` and manager `src`, relative to the root) and runs `python -I -c "<launch shim>" <core src> <manager src> -- entry.cli …args` with `XFC_ROOT` set. The launcher files contain no versions, so they never change on updates; the manager rewrites `launch.ptr` with every change of `installed.json`.
+1. `entry.cli --xfc-launcher status|rollback ID|activate|repair` runs a launcher command, which works even when the entry point is broken.
+2. Register the launcher as an instance (`module = "launcher"`), *then* look for others, so of two simultaneous starts at least one defers. If the root moved (§8), run `repair`.
+3. If **no other instance is running** and the manager lock is free right now, activate staged versions and `gc` versions nothing uses (without pruning uv's cache). Otherwise leave them staged; the next start tries again.
+4. If that changed `launch.ptr` (core, manager or runtime), start the launcher again with the new code (POSIX `exec`; on Windows the old launcher waits and passes the exit code on).
+5. Start the entry point: `runtime/python -I -c "<boot shim>" <core src> entry entry.cli@<ver> -- …args` with `XFC_LAUNCHER=<launcher token>`, then wait (Ctrl+C reaches the child directly; SIGTERM/SIGHUP are forwarded). The entry's instance records the launcher as its `parent`, and `others_running()` leaves out the caller's own launcher.
+6. On exit code 75 with a restart file, go to step 3 and relaunch with the stored argv. On exit code **70** (boot's code for an uncaught exception or a target that can't be imported) after the entry point, core or the manager was activated within 24 h, offer `rollback` (on a terminal it asks; otherwise it prints `xfc-cli --xfc-launcher rollback ID`). Every other code is passed through.
 
 **The files the running process holds** are only ever replaced through version dirs:
-- the root launcher file is replaced at activation. On Windows the running `.exe` is first renamed to `.old` (rename is allowed while it runs, overwrite isn't), then the new file is written; `.old` is deleted next start.
-- the Python runtime is upgraded as a new `runtime/python-X.Y.Z/` dir, then the pointer is switched.
+- the root launcher files never change on updates (versions are in `launch.ptr`). `cmd.exe` reads a running `.cmd` by byte offset, so the `.cmd`'s Python line ends with `& exit /b` (parsed before Python starts); replacing an older `.cmd` puts an `exit /b` exactly where the old one resumes. If the native stub itself must be replaced, the running `.exe` is first renamed to `.old` (rename is allowed while it runs, overwrite isn't), then the new file is written; `.old` is deleted next start (phase 5).
+- the Python runtime is upgraded as a new `runtime/python-X.Y.Z/` dir, then the pointer is switched (phase 5, with updates of uv, which decides which patch versions exist).
 
 ## 11. Building executables while staying modular
 
 **Freeze only the bootstrap, never the modules:**
 - **`xfc-launcher-stub`** is a ~100-line native binary (Rust recommended), built once per OS and architecture and renamed for each entry point.
-  - It reads its own name (`xfc-cli.exe`), finds the root next to itself, and execs `runtime/python-…/python -I` with a small bootstrap that puts the active core and manager on the path (as in §8) and runs `xfc_manager.launch entry.cli …`.
+  - It reads its own name (`xfc-cli.exe`), finds the root next to itself, reads `state/launch.ptr`, sets `XFC_ROOT` and execs `<python> -I -c "<launch shim>" <core src> <manager src> -- entry.cli …args`, exactly like the scripts (§10).
   - It has no other logic, so it almost never changes. It's the only binary to code-sign (Authenticode / notarization).
   - On Linux/macOS a shell script can be used instead.
 - **`xfc-distribution` CI** produces, per platform:
@@ -370,7 +373,7 @@ Public API, used by entry points and the launcher:
   - two instances running → activation is deferred;
   - killing the process during staging → the active version is intact;
   - moving the root folder → it still runs;
-  - on Windows, launcher self-replacement works.
+  - on Windows, updating core and the manager while `xfc-cli.cmd` runs works (replacing a running stub `.exe` is tested in phase 5).
 - **Registry (key modularity test):** a PR adding `modules/conv.foo.toml` passes CI. After merge, `xfc modules install conv.foo` works with **no change in any other repo**.
 - **Distribution:** on clean Windows, macOS and Linux VMs, the portable bundle runs from an arbitrary folder with no system Python, and the online installer bootstraps and self-updates.
 

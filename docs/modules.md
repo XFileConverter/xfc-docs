@@ -45,6 +45,11 @@ another `xfc` process is running; that process keeps the versions it started wit
 manager and the CLI itself switch only when no other `xfc` process runs. Otherwise they stay
 staged until the next start, or until you run `xfc modules activate`.
 
+At the next start, the launcher (`xfc-cli`) switches on whatever is staged, as long as no other
+`xfc` process runs, and deletes versions nothing needs any more. When that updated core or the
+manager, the launcher starts itself again with the new code first. You don't see any of this; it
+is written to `logs/launcher.log`.
+
 The previous version stays installed, so `rollback` is instant. If an update changed a module's
 settings format, rollback also restores your old settings.
 
@@ -104,3 +109,34 @@ xfc modules gc                      # delete versions and downloads nothing uses
 
 `gc` keeps the active, staged and previous version of every module, and anything a running `xfc`
 process still uses.
+
+## When `xfc-cli` itself is broken
+
+If the CLI crashes right after an update of the CLI, core or the manager, the launcher says so
+and offers to go back (on a terminal it asks; otherwise it prints the command). The launcher has a
+few commands of its own that work even when the CLI can't start:
+
+```sh
+xfc-cli --xfc-launcher status              # versions (active, staged, previous) and running processes
+xfc-cli --xfc-launcher rollback entry.cli  # back to the previous version of a module, and pin it
+xfc-cli --xfc-launcher activate            # switch on staged versions now
+xfc-cli --xfc-launcher repair              # same as xfc modules repair, plus the launcher files
+```
+
+Only `--xfc-launcher` as the very first argument is taken by the launcher; everything else goes to
+the CLI unchanged.
+
+## Repairing a folder
+
+The launcher files (`xfc-cli`, `xfc-cli.cmd`) never change. They read which Python, core and
+manager to start from `state/launch.ptr`, which the manager rewrites after every update. Don't
+edit or delete it. If it's gone anyway, the launcher can't start and says so. Recreate it with the
+root's own Python. Take the versions from the `active` entries of `xfc.core` and `xfc.manager` in
+`state/installed.json`, and the runtime from its `runtime` entry:
+
+```sh
+cd /path/to/the/folder
+runtime/python-3.13.18/bin/python3 -I -c "import sys; sys.path[0:0] = ['modules/xfc/core/0.3.0/src', 'modules/xfc/manager/0.2.0/src']; from xfc_manager.__main__ import main; sys.exit(main(['repair', '.']))"
+```
+
+On Windows the interpreter is `runtime\python-3.13.18\python.exe`; the rest is the same.
