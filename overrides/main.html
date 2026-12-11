@@ -1,0 +1,11 @@
+{#- The shared XFileConverter header and footer (filled by
+    https://xfileconverter.github.io/assets/xfc-site.js, loaded via extra_javascript). -#}
+{% extends "base.html" %}
+{% block header %}
+  <div id="xfc-site-header"></div>
+  {{ super() }}
+{% endblock %}
+{% block footer %}
+  {{ super() }}
+  <div id="xfc-site-footer"></div>
+{% endblock %}

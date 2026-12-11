@@ -18,6 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # xfc-core's sources for the API reference (zensical.toml: mkdocstrings paths)
+      - uses: actions/checkout@v7
+        with:
+          repository: XFileConverter/xfc-core
+          ref: main
+          path: _ext/xfc-core
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.13"

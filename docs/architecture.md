@@ -50,7 +50,7 @@ A future entry point (GUI, tray app, web UI…) is just another `entrypoint`-kin
 │  ├─ xfc/core/1.3.0/src/                     ← stdlib-only, no venv
 │  ├─ xfc/manager/2.1.0/src/
 │  ├─ entry/cli/1.5.0/{src/, .venv/, pyproject.toml, pylock.toml}
-│  ├─ conv/pillow/1.4.0/{src/, .venv/, …}
+│  ├─ conv/pillow/0.4.0/{src/, .venv/, …}
 │  └─ conv/pillow/1.5.0/{…}       ← staged next version, sitting beside the active one
 ├─ config/<module-id>.toml        ← per-module config (survives updates)
 ├─ config/sources.toml            ← custom registries and module sources (§6)
@@ -77,14 +77,14 @@ Each repo is a normal Python project. XFC metadata goes in `[tool.xfc]`.
 ```toml
 [project]
 name = "xfc-conv-pillow"
-version = "1.4.0"                       # must equal the git tag (CI enforces)
+version = "0.4.0"                       # must equal the git tag (CI enforces)
 requires-python = ">=3.13"
 dependencies = ["Pillow>=10", "pillow-heif>=0.16"]   # the module's own packages
 
 [tool.xfc]
 id = "conv.pillow"
 kind = "converter"                      # core | manager | entrypoint | converter | format | library
-requires = { "xfc.core" = ">=1.2,<2" }
+requires = { "xfc.core" = ">=0.4,<1" }
 platforms = ["windows", "linux", "macos"]
 
 [tool.xfc.converter]
@@ -121,7 +121,7 @@ default_jpeg_quality = { type = "int", default = 90, min = 1, max = 100, label =
 
 Job options and module config both use a **declarative schema** (types, defaults, ranges, enums, labels). Entry points render them generically: the CLI as `--opt key=value` flags, a future GUI as forms. Entry points never need to know anything specific about a converter.
 
-**Converters run in worker subprocesses.** A worker is `runtime/python -I -c "<boot shim>" <core src> worker conv.pillow@1.4.0` (see §8), and it talks JSON lines over stdio (`probe`, `run`, `progress`, `cancel`, `result`). This gives:
+**Converters run in worker subprocesses.** A worker is `runtime/python -I -c "<boot shim>" <core src> worker conv.pillow@0.4.0` (see §8), and it talks JSON lines over stdio (`probe`, `run`, `progress`, `cancel`, `result`). This gives:
 - dependency isolation (conflicting package versions across converters are fine);
 - crash isolation and cancel;
 - a running process never holds files of a version it isn't using.
@@ -229,9 +229,9 @@ The default GitHub token (raises the rate limit, needed for private repos) is th
   - a tiny **stdlib-only Python API** (dataclasses with `meta` + named buffers);
   - optional helpers (e.g. `to_numpy()`, used only if numpy is present);
   - **conformance tests** that converters run in CI.
-- Converters that use it declare `requires = { "fmt.raster" = ">=1,<2" }`. At boot it is put on the path like core: one copy, no venv.
+- Converters that use it declare `requires = { "fmt.raster" = ">=0.1,<1" }`. At boot it is put on the path like core: one copy, no venv.
 - The format declaration names the class that carries it between processes: `api = "xfc_format_raster:Raster"`. The class implements `__xfc_dump__() -> (meta, buffers)` and `__xfc_load__(meta, buffers)`.
-- The format is SemVer'd like any module. A major bump means a new format id (`xfc/raster;v=2`); the format module may ship adapters between versions.
+- The format is SemVer'd like any module. A breaking change needs a MAJOR bump (a MINOR bump while below 1.0.0); converters pin a range, and since only one version of a format module is active in a root, the manager's resolver holds back an update that would break a converter (see [Formats](reference/formats.md#versioning)).
 - Where a good open standard exists, the format module adopts it rather than inventing one:
 
 | Internal format | Contents |
@@ -249,7 +249,7 @@ The default GitHub token (raises the rate limit, needed for private repos) is th
 - Direct file→file edges are still allowed and win when their cost is lower, e.g. a lossless re-mux.
 - Format modules may declare *features* (alpha, layers, styling…). Converters declare which features they keep, so the planner can warn: "route drops metadata".
 
-**Converter API extension:** a job's input or output may be an **object** instead of a path. A decoder implements `convert(job)` and returns a `Raster` object. An encoder receives `job.input` already as a `Raster` object. The converter never deals with transport; core handles it.
+**Converter API extension:** a job's input or output may be an **object** instead of a path. A decoder implements `convert(job, progress)` and returns a `Raster` object. An encoder receives `job.input` already as a `Raster` object. The converter never deals with transport; core handles it.
 
 **Transport between processes: nothing goes to disk in the normal case.** Every internal object is serialized as *JSON metadata + named binary buffers*:
 1. **Same module, both hops → fused.** The planner runs both hops in one worker and passes the Python object directly: zero copies, zero serialization. Example: decoding and encoding are both done by `conv.pillow`.
@@ -287,7 +287,7 @@ The transport is chosen per hop by core, based on fusion, the format's `streamin
 
 Public API, used by entry points and the launcher:
 - `check_updates(ids=None) -> list[Update]`. Cheap (ETag-cached), safe to call at any time and from a background thread. Each `Update` carries id, from/to versions, changelog URL, whether it needs a restart, and dependants.
-- `stage(updates, progress) -> StageResult`. Applies updates **without disturbing the running instance**. Per module it:
+- `stage(plan, progress) -> StageResult` (the plan comes from `plan_install(specs)` / `plan_update(ids)`; `install(specs)` and `update(ids)` do plan + stage + activate in one call). Applies updates **without disturbing the running instance**. Per module it:
   1. downloads;
   2. verifies sha256, and the build attestation if `verify_attestations` is on (needs the `gh` CLI);
   3. extracts to a **new version dir**;

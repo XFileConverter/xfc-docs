@@ -31,10 +31,15 @@ flowchart LR
   manifests, registry, environments, updates, internal formats, executables.
 - **[Conventions](conventions.md)**: naming, versions and releases, the full manifest
   reference, repository layout, organization setup.
-- **[Development](development.md)**: setting up the workspace, creating a module,
-  releasing it.
+- **[Making a module](making-modules.md)**: step by step from an idea to an installable
+  converter, with the devkit.
+- **[Reference](reference/index.md)**: the converter, format and entry-point APIs, settings,
+  testing, and the generated `xfc_core` API.
+- **[Development](development.md)**: the maintainers' workspace with every repository.
 - **[Module registry](https://xfileconverter.github.io/xfc-registry/)**: browse installable
   modules and find which ones convert X to Y.
+- **[Repository status](https://xfileconverter.github.io/repos/)**: releases, CI, issues and pull
+  requests of every repository on one page.
 
 </div>
 
@@ -47,5 +52,8 @@ flowchart LR
 | [xfc-registry](https://github.com/XFileConverter/xfc-registry) | The list of installable modules |
 | [xfc-dev](https://github.com/XFileConverter/xfc-dev) | Workspace tool for developers |
 | [xfc-docs](https://github.com/XFileConverter/xfc-docs) | This site |
-| [xfileconverter.github.io](https://github.com/XFileConverter/xfileconverter.github.io) | Organization home page (for now redirects here) |
+| [xfileconverter.github.io](https://github.com/XFileConverter/xfileconverter.github.io) | [Home page](https://xfileconverter.github.io/), shared site header/footer, [repository status](https://xfileconverter.github.io/repos/) |
+| [xfc-distribution](https://github.com/XFileConverter/xfc-distribution) | Install scripts and ready-to-run bundles |
+| [xfc-launcher-stub](https://github.com/XFileConverter/xfc-launcher-stub) | Native Windows launcher (`xfc-cli.exe`) |
+| [xfc-devkit](https://github.com/XFileConverter/xfc-devkit) | Developer kit for module authors (`entry.devkit`) |
 | xfc-core, xfc-manager, xfc-cli, xfc-conv-\*, xfc-format-\* | The modules |

@@ -13,9 +13,25 @@ nav = [
   { "Architecture" = "architecture.md" },
   { "Conventions" = "conventions.md" },
   { "Development" = "development.md" },
+  { "Making a module" = "making-modules.md" },
+  { "Reference" = [
+    "reference/index.md",
+    { "Converters" = "reference/converters.md" },
+    { "Formats" = "reference/formats.md" },
+    { "Entry points" = "reference/entrypoints.md" },
+    { "Libraries" = "reference/libraries.md" },
+    { "Module settings" = "reference/config.md" },
+    { "Testing" = "reference/testing.md" },
+    { "API (xfc_core)" = "reference/api.md" },
+  ] },
 ]
 
+# Shared XFileConverter header and footer (overrides/main.html; one source for every site)
+extra_css = ["https://xfileconverter.github.io/assets/xfc-site.css"]
+extra_javascript = ["https://xfileconverter.github.io/assets/xfc-site.js"]
+
 [project.theme]
+custom_dir = "overrides"
 language = "en"
 features = [
   "content.action.edit",
@@ -63,3 +79,23 @@ pymdownx.superfences.custom_fences = [
   { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
 ]
 pymdownx.tabbed.alternate_style = true
+
+# API reference (docs/reference/api.md) generated from xfc-core's docstrings. The sources are read
+# from a checkout: _ext/xfc-core in CI (see .github/workflows/docs.yml), the sibling ../xfc-core
+# in the workspace.
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["_ext/xfc-core/src", "../xfc-core/src"]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+docstring_style = "google"
+members_order = "source"
+filters = ["!^_"]
+show_root_heading = true
+show_root_full_path = true
+show_source = false
+show_if_no_docstring = true
+show_signature_annotations = true
+separate_signature = true
+signature_crossrefs = true
+merge_init_into_class = true
+heading_level = 2

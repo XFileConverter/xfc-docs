@@ -1,5 +1,9 @@
 # Development
 
+This page is for **maintainers** working on many repositories at once. To write a module of your
+own, follow [Making a module](making-modules.md): the devkit does everything from a normal
+installation.
+
 ## Workspace
 
 All repositories are cloned side by side into one folder; the
