@@ -159,7 +159,7 @@ pyproject.toml      manifest + dev tooling config
 uv.lock             committed; the release exports pylock.toml from it
 src/<package>/      the module code (src layout)
 tests/              pytest
-.github/workflows/  ci.yml and release.yml: thin callers of the org's reusable workflows
+.github/workflows/  ci.yml, ci-macos.yml and release.yml: thin callers of the org's reusable workflows
 ```
 
 - **Development dependencies:** `xfc-core` is a dev-only dependency taken from git. At runtime the
@@ -167,7 +167,9 @@ tests/              pytest
 - **Lint:** ruff, line length 100, target Python 3.13.
 - **Tests:** CI runs them on Linux, macOS and Windows with Python 3.13 and 3.14. macOS is
   **advisory**: its runners are scarce and often time out, so a macOS failure is a warning and never
-  fails CI. A release waits only for Linux and Windows; the macOS tests run beside it.
+  fails CI. macOS runs in its own workflow, `ci-macos.yml` (on pushes, pull requests and release
+  tags), so a macOS job that never gets a runner can't turn CI or a release red. A release waits
+  only for Linux and Windows.
 
 ## Organization setup (one-time, done by an org owner)
 
