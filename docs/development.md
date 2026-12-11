@@ -64,7 +64,18 @@ uvx ruff check . && uvx ruff format .
 The dev root (`<workspace>/.xfc-root`) is an install root whose `state/installed.json` points at
 the local checkouts instead of downloaded versions. `run` starts the CLI the way the launcher will:
 the base Python with `-I`, core's boot shim, and each module's own `.venv` as its package
-container. Run `dev-root` again after cloning or creating a module.
+container. Run `dev-root` again after cloning or creating a module. The manager is linked too, so
+`./xfc-dev/xfcdev.py run -- modules …` works against the dev root (installing a published module
+into it downloads that module next to the linked ones).
+
+To try a real root built from published releases:
+
+```sh
+cd xfc-manager
+uv run python -m xfc_manager init ~/xfc-test                  # runtime, core, manager, default modules
+~/xfc-test/xfc-cli convert photo.png -t webp
+uv run python -m xfc_manager init ~/xfc-local --registry http://localhost:8000/index.json   # a locally served index
+```
 
 ## Releasing
 

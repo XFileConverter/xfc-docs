@@ -8,6 +8,7 @@ repo_name = "XFileConverter/xfc-docs"
 edit_uri = "edit/main/docs/"
 nav = [
   { "Home" = "index.md" },
+  { "Managing modules" = "modules.md" },
   { "Architecture" = "architecture.md" },
   { "Conventions" = "conventions.md" },
   { "Development" = "development.md" },

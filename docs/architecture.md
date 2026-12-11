@@ -40,10 +40,10 @@ A future entry point (GUI, tray app, web UI…) is just another `entrypoint`-kin
 
 ```
 <root>/
-├─ xfc-cli(.exe)                  ← root launcher for entry.cli
+├─ xfc-cli(.exe)                  ← root launcher for entry.cli (phase 2: xfc-cli + xfc-cli.cmd scripts)
 ├─ runtime/
 │  ├─ uv(.exe)
-│  └─ python-3.13.x/              ← uv-managed CPython (versioned dir, swappable)
+│  └─ python-3.13.x/              ← uv-managed CPython (versioned dir; installed.json points at it)
 ├─ modules/
 │  ├─ xfc/core/1.3.0/src/                     ← stdlib-only, no venv
 │  ├─ xfc/manager/2.1.0/src/
@@ -51,12 +51,16 @@ A future entry point (GUI, tray app, web UI…) is just another `entrypoint`-kin
 │  ├─ conv/pillow/1.4.0/{src/, .venv/, …}
 │  └─ conv/pillow/1.5.0/{…}       ← staged next version, sitting beside the active one
 ├─ config/<module-id>.toml        ← per-module config (survives updates)
+├─ config/sources.toml            ← custom registries and module sources (§6)
+├─ config/secrets.toml            ← tokens for secret:NAME references (mode 0600)
 ├─ data/<module-id>/              ← per-module persistent data
 ├─ cache/{uv/, downloads/, jobs/, <module-id>/}
 ├─ state/
-│  ├─ installed.json              ← versions: active + staged (§4)
+│  ├─ installed.json              ← versions: active + staged + previous, runtime pointer (§4)
+│  ├─ manager.lock                ← held during every manager operation
 │  ├─ index-cache/                ← cached registry indexes + ETags
-│  ├─ instances/<pid>.lock        ← running instances + the versions each one uses
+│  ├─ config-backup/              ← configs saved before a config-schema upgrade (§9)
+│  ├─ instances/<pid>-<token>.instance.{lock,json}  ← running instances + their versions (§9)
 │  └─ restart.json                ← restart request (§10)
 └─ logs/
 ```
@@ -170,33 +174,36 @@ GitHub pre-releases become a **beta channel**. Modules constrain `xfc.core` with
 
 **Every module has its own config:** `config/<module-id>.toml`, stored outside the versioned dirs so it survives updates.
 - Core gives each module a `ModuleContext` with `ctx.config` (validated against the module's `[tool.xfc.config]` schema, with defaults filled in), `ctx.data_dir`, `ctx.cache_dir` and `ctx.log`.
-- When `schema-version` increases, the module's optional `migrate_config(old, from_version)` hook runs during activation.
+- When `schema-version` increases, the module's optional `migrate_config(old, from_version)` hook runs the first time the new version loads its config. Before activating such a version, the manager saves the old file in `state/config-backup/`, and `rollback` restores it.
 - The CLI offers generic `xfc config list | get | set <module-id> <key> [value]`.
 - `xfc modules uninstall` keeps config and data unless you pass `--purge`.
 
-**Custom sources and tokens are simply the manager's own config** (`config/xfc.manager.toml`):
+**Custom sources live in `config/sources.toml`.** The manager's own settings stay a normal module
+config in `config/xfc.manager.toml` (`channel`, `check_interval_hours`, `github_token`,
+`verify_attestations`, `official_index`). Lists of tables don't fit the flat config schema, so the
+sources have their own file, edited with `xfc modules source …` or by hand:
 
 ```toml
 [[registry]]                      # the official registry is implicit, priority 0
 name = "company"
 index = "https://raw.githubusercontent.com/acme/xfc-registry/main/index.json"
 priority = 10
-token = "env:ACME_GH_TOKEN"       # env:… | keyring:… | file:…
+token = "env:ACME_GH_TOKEN"       # env:… | file:… | keyring:… | secret:…
 
 [[module]]                        # add or override a single repo, no index needed
 id = "conv.pillow"
 repo = "me/xfc-conv-pillow-fork"
 channel = "beta"
 token = "keyring:github-me"
-
-[github]
-token = "env:XFC_GITHUB_TOKEN"    # default token (raises rate limit, needed for private repos)
 ```
 
+The default GitHub token (raises the rate limit, needed for private repos) is the manager setting
+`github_token`, e.g. `xfc config set xfc.manager github_token env:XFC_GITHUB_TOKEN`.
+
 - **Merge rule:** registries load in ascending priority, then single `[[module]]` entries. A **duplicate id replaces the whole entry**; new ids are appended. `installed.json` records each module's source, so its updates keep coming from the override.
-- Overriding `xfc.core`, `xfc.manager` or an entry point requires explicit confirmation.
+- Overriding `xfc.core`, `xfc.manager` or an entry point requires `confirm_core_override = true` on the `[[module]]` entry; another registry can't replace them.
 - Private assets are downloaded through the API asset URL with `Accept: application/octet-stream` and the token.
-- Token storage, in order: env var → OS keyring (if the optional `keyring` module is present) → `config/secrets.toml` with mode `0600`.
+- A token is always a **reference**, never the token itself: `env:NAME`, `file:PATH`, `keyring:NAME` (if the optional `keyring` package is importable) or `secret:NAME` (`config/secrets.toml`, mode `0600`, written by `xfc modules secret set NAME`). A reference that can't be resolved is an error, never a silent anonymous request.
 - A `path:` source (`xfc modules link ./xfc-conv-foo`) gives an editable install for development.
 
 ## 7. Formats without a central list
@@ -264,14 +271,14 @@ The transport is chosen per hop by core, based on fusion, the format's `streamin
 **`uv` is the engine**, so there's no hand-written package store:
 - **One venv per module version** (`modules/<kind>/<name>/<ver>/.venv`). Each module has fully isolated dependency sets.
 - **Each package is downloaded and stored once.** `UV_CACHE_DIR=<root>/cache/uv` is on the same filesystem, so uv **hardlinks** files from its cache into each venv (on macOS it uses clonefile). Every module still has its own package list.
-- Each venv is installed from the module's shipped `pylock.toml`, falling back to resolving `[project.dependencies]`.
+- Each venv is installed from the module's shipped `pylock.toml` (`uv pip sync`), falling back to resolving `[project.dependencies]`. A module without Python dependencies gets no venv. uv runs with `UV_NO_CONFIG=1` and no inherited `UV_*` variables, so a user's own uv settings can't change what gets installed.
 - **Venvs serve only as package containers and are never executed.** Every process is started as `runtime/python -I -c "<boot shim>" <core src> entry|worker <module>@<ver>`. With `-I`, Python never adds a script's or the current directory to `sys.path`, and core isn't installed into the runtime, so `-m xfc_core.boot` couldn't find core. The three-line shim puts the chosen core's `src` on `sys.path` (computed at start, never stored) and calls `xfc_core.boot.main()`. A host starts its workers with its own core, so both always speak the same protocol. The boot step:
   - runs `site.addsitedir(<that venv's site-packages>)`, which also processes `.pth` files;
   - adds the module's `src` and the active core `src` to the path.
 
   This keeps everything **relocatable**, because paths are computed from the root at start. It also means core exists once and doesn't need `.pth` links.
-- **Relocation:** if the root moves, nothing breaks. `installed.json` stores the last-seen root. On mismatch, the launcher runs a quick `repair`, which fixes `pyvenv.cfg` for the rare package that inspects `sys.prefix`. Moving the root to another filesystem turns hardlinks into copies; `xfc modules repair --relink` dedupes them again.
-- If a module update doesn't change its lock hash, the new version reuses (hardlinks) the existing venv.
+- **Relocation:** if the root moves, nothing breaks: every stored path is relative, venvs are never executed (so their absolute `pyvenv.cfg`/script paths don't matter), and the runtime is relocatable. `installed.json` stores the last-seen root; `repair` updates it. Moving the root to another filesystem turns hardlinks into copies.
+- Every version gets its own venv. Its files come from uv's cache as hardlinks, so rebuilding one takes well under a second and needs no network (no venv copying).
 - `xfc modules gc` removes unused versions, backups and the stale uv cache.
 
 ## 9. Manager = updater + module manager (a library)
@@ -280,18 +287,19 @@ Public API, used by entry points and the launcher:
 - `check_updates(ids=None) -> list[Update]`. Cheap (ETag-cached), safe to call at any time and from a background thread. Each `Update` carries id, from/to versions, changelog URL, whether it needs a restart, and dependants.
 - `stage(updates, progress) -> StageResult`. Applies updates **without disturbing the running instance**. Per module it:
   1. downloads;
-  2. verifies sha256 (and attestation);
+  2. verifies sha256, and the build attestation if `verify_attestations` is on (needs the `gh` CLI);
   3. extracts to a **new version dir**;
   4. builds that version's venv;
-  5. probes it;
+  5. checks it in a fresh process with the versions it would run with (core's boot mode `check`; converters are also probed);
   6. marks it `staged` in `installed.json`.
 
   The files of the active version are never touched.
-- `activate(ids|all_staged, live_ok=False)`. Flips `staged` → `active` (atomic pointer change) and runs config migrations. `live_ok=True` is safe for converters, because already-running processes keep their own snapshot of versions (see below).
+- `activate(ids|all_staged, live_ok=False)`. Flips `staged` → `active` (atomic pointer change); the old active version becomes `previous`. With other instances running, only converters, formats and libraries are activated, and only with `live_ok=True` (running processes keep their own snapshot of versions, see below); core, the manager and entry points stay staged until no other instance runs.
 - `restart(argv=None, resume_state=None)`. See §10.
 - `install(ids)`, `uninstall(ids)`, `rollback(id)`, `pin`, `verify()`, `repair()`, `gc()`, `link(path)`, `search()`, `info()`.
-- **Resolver:** picks the newest release in the channel that satisfies all `requires` constraints and the platform. It works greedily and backtracks on conflict. Updates that would break dependants are held back, or the dependants are included in the same update.
-- **Version snapshot per process:** every process records the versions it started with in `state/instances/<pid>.lock`. The workers a process spawns use that same snapshot, so core and the worker protocol always match. `gc` never deletes a version that any live instance lists.
+- **Resolver:** picks the newest release in the channel that satisfies all `requires` constraints, the platform and the runtime's Python. Formats, libraries, core and the manager exist in one active version per root, so the constraints of every active module must hold together. It searches depth-first, newest first, and backtracks on conflict. An update that would break a dependant first tries to update the dependant too, and is otherwise held back with the reason. Pinned and linked modules never change.
+- **Version snapshot per process:** every entry process registers in `state/instances/` (its snapshot, plus a lock file it holds for its whole life; an instance is alive exactly when that lock is held, so crashes and reused pids can't fool it). The workers a process spawns use that same snapshot, so core and the worker protocol always match. `gc` never deletes a version that any live instance lists.
+- **Entry points get the manager** by requiring it (`requires = { "xfc.manager" = ">=0.1,<1" }`); boot puts its `src` on the path like a format module's.
 
 ## 10. Update flow (decided by the entry point) & launchers
 
@@ -304,6 +312,8 @@ Public API, used by entry points and the launcher:
    - **now, with restart:** call `manager.restart(argv, resume_state)`.
    - **on next start:** do nothing. The launcher activates staged versions before the next start.
 5. `restart()` writes `state/restart.json` (argv plus optional resume state) and exits with code **75**. The launcher, which is the parent process, sees code 75, activates everything staged, and relaunches the entry point. If there's no launcher parent (e.g. a dev run), `restart()` starts the root launcher detached and then exits.
+
+**The CLI's policy:** `xfc modules check` lists updates; `xfc modules update [ID…]` stages them and activates converters, formats and libraries at once, core, manager and the CLI only when no other instance runs (otherwise at the next start). Every `check_interval_hours` (default 24, `0` = never) other commands check in the background and print one line when updates exist; nothing is installed on its own.
 
 **Root launcher** (generic logic in `xfc_manager.launch`; the entry module's manifest only provides `launcher` + `target`):
 1. Find the root (own path), check for relocation (§8), and register the instance.
@@ -330,15 +340,16 @@ Public API, used by entry points and the launcher:
 
 ## 12. Development workflow
 - Start a new converter from `xfc-module-template` + `copier` in one command.
-- An `xfc-dev` script clones all repos side by side, creates a dev root, and runs `xfc modules link` on each, giving editable installs across repos.
+- An `xfc-dev` script clones all repos side by side and creates a dev root that links every checkout (the same `path` source `xfc modules link` writes), giving editable installs across repos.
+- A real root is created with `python -m xfc_manager init ROOT`: it copies uv in, installs the runtime, core, manager and every `default = true` module, and writes the launcher scripts.
 - Each repo's workflows are a ~5-line call into the `.github` reusable workflows, so CI is identical everywhere.
 
 ## 13. Phased roadmap
 0. **Foundations:** org, reusable workflows, template repo, registry skeleton.
 1. **Core:** format model and catalog merge, detection, graph planner, `Converter` API, option/config schema, `ModuleContext`, `boot`, worker protocol, conformance suite. Plus `conv.pillow` and a minimal CLI running from a dev checkout.
-2. **Manager:** index/GitHub client with ETags, `installed.json`, resolver, uv venvs, the `check_updates / stage / activate / rollback` flow, relocation handling.
+2. **Manager:** index/GitHub client with ETags, custom sources and tokens, `installed.json`, resolver, uv venvs, the `check_updates / stage / activate / rollback` flow, relocation handling, `init` and a minimal launcher.
 3. **Launcher:** root discovery, instance tracking, restart (exit code 75), activation at start, self-update via re-exec.
-4. **Registry automation:** index builder, Pages viewer, Issue Form flow, custom sources and tokens.
+4. **Registry automation:** index builder, Pages viewer and Issue Form flow (done in phase 0/1); auto-discovery of `xfc-module` repos.
 5. **Distribution:** native stub, portable bundles, installers, signing.
 
 ## Acceptance tests (per milestone)
