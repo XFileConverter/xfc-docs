@@ -25,6 +25,8 @@ flowchart LR
 
 <div class="grid cards" markdown>
 
+- **[Installing](installing.md)**: one command on Windows, macOS or Linux; no Python needed.
+- **[Managing modules](modules.md)**: installing, updating and rolling back modules.
 - **[Architecture](architecture.md)**: how the system fits together: modules, installed layout,
   manifests, registry, environments, updates, internal formats, executables.
 - **[Conventions](conventions.md)**: naming, versions and releases, the full manifest

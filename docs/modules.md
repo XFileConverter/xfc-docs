@@ -4,17 +4,18 @@ Everything XFileConverter can convert comes from modules: converters, the format
 the programs you start (entry points such as `xfc-cli`). The `xfc modules` commands install,
 update and remove them. They work inside one folder, the **root**, which holds the Python
 runtime, every installed module version and your settings. You can move the root, or copy it to a
-USB stick, and it keeps working.
+USB stick, and it keeps working. (The command is `xfc-cli` in an installed folder, see
+[Installing](installing.md); the examples write `xfc` for short.)
 
 ## Installing and removing
 
 ```sh
 xfc modules                         # installed modules (same as: xfc modules list)
 xfc modules search image            # modules in the registries
-xfc modules info xfc.conv.pillow    # versions, conversions, requirements
-xfc modules install xfc.conv.pillow
-xfc modules install 'xfc.conv.pillow>=0.2'   # or xfc.conv.pillow@0.2.1
-xfc modules uninstall xfc.conv.pillow        # --purge also deletes its settings and data
+xfc modules info conv.pillow    # versions, conversions, requirements
+xfc modules install conv.pillow
+xfc modules install 'conv.pillow>=0.2'   # or conv.pillow@0.2.1
+xfc modules uninstall conv.pillow        # --purge also deletes its settings and data
 ```
 
 Each command shows its plan first (what gets installed, updated or removed, and why) and asks
@@ -28,10 +29,10 @@ When a conversion has no route, `xfc convert` tells you which module in the regi
 ```sh
 xfc modules check                   # list available updates
 xfc modules update                  # update everything (or name modules)
-xfc modules rollback xfc.conv.pillow   # back to the previous version, and pin it
-xfc modules unpin xfc.conv.pillow      # let it update again
-xfc modules pin xfc.conv.pillow 0.1.0  # stay at a version
-xfc modules channel xfc.conv.pillow beta   # pre-releases for one module ("default" resets)
+xfc modules rollback conv.pillow   # back to the previous version, and pin it
+xfc modules unpin conv.pillow      # let it update again
+xfc modules pin conv.pillow 0.1.0  # stay at a version
+xfc modules channel conv.pillow beta   # pre-releases for one module ("default" resets)
 ```
 
 Nothing is installed on its own. Once a day (the manager setting `check_interval_hours`, `0`
@@ -49,6 +50,12 @@ At the next start, the launcher (`xfc-cli`) switches on whatever is staged, as l
 `xfc` process runs, and deletes versions nothing needs any more. When that updated core or the
 manager, the launcher starts itself again with the new code first. You don't see any of this; it
 is written to `logs/launcher.log`.
+
+Updates also cover the root's own parts: `runtime.uv` (uv, which builds the environments),
+`runtime.python` (a newer patch release of the Python runtime, such as 3.13.18 → 3.13.19) and, on
+Windows, `runtime.stub` (the `xfc-cli.exe` launcher). The registry decides which versions are
+current. uv and the launcher switch at once; the Python runtime switches at the next start when no
+other `xfc` process runs, and the old one is deleted once nothing uses it.
 
 The previous version stays installed, so `rollback` is instant. If an update changed a module's
 settings format, rollback also restores your old settings.

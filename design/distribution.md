@@ -1,6 +1,6 @@
 # Distribution design (phase 5)
 
-Status: **accepted** (2026-12-11): all recommendations in §0 and the smaller choices. It builds on the
+Status: **implemented** (2026-12-11): all recommendations in §0 and the smaller choices; see §5 for the differences. It builds on the
 [architecture](https://xfileconverter.github.io/xfc-docs/architecture/) (§11) and the launcher
 design (`xfc-manager/DESIGN-launcher.md`, L9 and L10, which moved the native stub and runtime
 updates here).
@@ -79,3 +79,22 @@ Smaller choices made without asking (say if you disagree):
 3. `xfc-launcher-stub`: code, CI, first release.
 4. `xfc-distribution`: bundle build + smoke tests, then the install scripts.
 5. Docs; first distribution release `v0.1.0`; your manual check of the browser downloads.
+
+## 5. Implementation notes (2026-12-11)
+
+Where the implementation differs from the plan above:
+- **No `init --bundle`.** `build/bundle.py` in `xfc-distribution` removes the build's caches, logs,
+  lock and instance files itself. The first start on the user's machine sees a moved folder and
+  repairs it quietly (logged at info level), and the background update check on the first run is
+  kept: a bundle may be weeks old.
+- **Releases are made by pushing a tag** `v0.x.y` (as in every other repo), not with
+  `workflow_dispatch`: the tag ruleset lets only admins create `v*` tags, so a workflow couldn't
+  create one.
+- **The stub has no dependencies**, not even `windows-sys`: the four kernel32 calls it needs are
+  declared by hand.
+- **CI runs macOS separately** (`ci-macos.yml`, advisory), as in the module repos: macOS runners
+  are scarce. The release workflow builds all four platforms.
+- **Found by the smoke tests and fixed in the manager:** uv's minor-version link
+  (`cpython-3.13-…`, a junction on Windows) broke the runtime install (0.3.1); Windows pipes use
+  the ANSI code page, so entry points now run in UTF-8 mode, `-X utf8` (0.3.2); `init` records the
+  version of the uv it copies (0.3.3).

@@ -23,9 +23,9 @@ GitHub organization [`XFileConverter`](https://github.com/XFileConverter):
 | `xfc-format-<name>` | format | Defines one internal format: spec, stdlib-only Python API, conformance tests (§7b) |
 | `xfc-conv-<name>` | converter | One repo per converter (e.g. `xfc-conv-pillow`, `xfc-conv-ffmpeg`, `xfc-conv-pandoc`) |
 | `xfc-registry` | infra | Registry source files, CI that builds `index.json`, and a web viewer on GitHub Pages |
-| `xfc-launcher-stub` | infra | Tiny native launcher binary for executables (§11) |
+| `xfc-launcher-stub` | infra | Tiny native launcher for Windows, `xfc-cli.exe` (§11) |
 | `xfc-module-template` | infra | GitHub *template repo* for new modules, with pyproject, CI and tests already set up |
-| `xfc-distribution` | infra | Builds installers and portable bundles |
+| `xfc-distribution` | infra | Builds the portable bundles and serves the install scripts ([Installing](installing.md)) |
 | `xfc-dev` | infra | Workspace tool: clone all repos, scaffold/publish modules, release, repo settings |
 | `xfc-docs` | infra | This documentation |
 | `.github` | infra | Org-wide **reusable workflows** (`release-module.yml`, `test-module.yml`) and issue templates |
@@ -40,9 +40,11 @@ A future entry point (GUI, tray app, web UI…) is just another `entrypoint`-kin
 
 ```
 <root>/
-├─ xfc-cli(.exe)                  ← root launcher for entry.cli (until phase 5: xfc-cli + xfc-cli.cmd scripts; fixed text)
+├─ xfc-cli                        ← root launcher for entry.cli: sh script (Linux, macOS)
+├─ xfc-cli.exe, xfc-cli.cmd       ← Windows: the native stub (§11), and a cmd script as fallback
 ├─ runtime/
 │  ├─ uv(.exe)
+│  ├─ xfc-launcher(w).exe         ← Windows: the stub (console, windowed), copied to every <launcher>.exe
 │  └─ python-3.13.x/              ← uv-managed CPython (versioned dir; installed.json points at it)
 ├─ modules/
 │  ├─ xfc/core/1.3.0/src/                     ← stdlib-only, no venv
@@ -60,7 +62,7 @@ A future entry point (GUI, tray app, web UI…) is just another `entrypoint`-kin
 │  ├─ manager.lock                ← held during every manager operation
 │  ├─ index-cache/                ← cached registry indexes + ETags
 │  ├─ config-backup/              ← configs saved before a config-schema upgrade (§9)
-│  ├─ launch.ptr                  ← python, core src, manager src the launchers start (§10)
+│  ├─ launch.ptr                  ← python, core src, manager src the launchers start, + entry lines (§10)
 │  ├─ instances/<pid>-<token>.instance.{lock,json}  ← running instances + their versions (§9)
 │  └─ restart/<launcher token>.json  ← restart requests (§10)
 └─ logs/
@@ -316,29 +318,30 @@ Public API, used by entry points and the launcher:
 **The CLI's policy:** `xfc modules check` lists updates; `xfc modules update [ID…]` stages them and activates converters, formats and libraries at once, core, manager and the CLI only when no other instance runs (otherwise at the next start). Every `check_interval_hours` (default 24, `0` = never) other commands check in the background and print one line when updates exist; nothing is installed on its own.
 
 **Root launcher** (generic logic in `xfc_manager.launch`; the entry module's manifest only provides `launcher` + `target`):
-0. The launcher file (script or stub) finds the root from its own real path, reads `state/launch.ptr` (a header line, then the interpreter, core `src` and manager `src`, relative to the root) and runs `python -I -c "<launch shim>" <core src> <manager src> -- entry.cli …args` with `XFC_ROOT` set. The launcher files contain no versions, so they never change on updates; the manager rewrites `launch.ptr` with every change of `installed.json`.
+0. The launcher file (script or stub) finds the root from its own real path, reads `state/launch.ptr` (a header line, then the interpreter, core `src` and manager `src`, relative to the root, then one `entry <launcher> <entry id>` line per entry point for the stub) and runs `python -I -c "<launch shim>" <core src> <manager src> -- entry.cli …args` with `XFC_ROOT` set. The launcher files contain no versions, so they never change on updates; the manager rewrites `launch.ptr` with every change of `installed.json`.
 1. `entry.cli --xfc-launcher status|rollback ID|activate|repair` runs a launcher command, which works even when the entry point is broken.
 2. Register the launcher as an instance (`module = "launcher"`), *then* look for others, so of two simultaneous starts at least one defers. If the root moved (§8), run `repair`.
 3. If **no other instance is running** and the manager lock is free right now, activate staged versions and `gc` versions nothing uses (without pruning uv's cache). Otherwise leave them staged; the next start tries again.
 4. If that changed `launch.ptr` (core, manager or runtime), start the launcher again with the new code (POSIX `exec`; on Windows the old launcher waits and passes the exit code on).
-5. Start the entry point: `runtime/python -I -c "<boot shim>" <core src> entry entry.cli@<ver> -- …args` with `XFC_LAUNCHER=<launcher token>`, then wait (Ctrl+C reaches the child directly; SIGTERM/SIGHUP are forwarded). The entry's instance records the launcher as its `parent`, and `others_running()` leaves out the caller's own launcher.
+5. Start the entry point: `runtime/python -I -X utf8 -c "<boot shim>" <core src> entry entry.cli@<ver> -- …args` with `XFC_LAUNCHER=<launcher token>`, then wait (Ctrl+C reaches the child directly; SIGTERM/SIGHUP are forwarded). The entry's instance records the launcher as its `parent`, and `others_running()` leaves out the caller's own launcher.
 6. On exit code 75 with a restart file, go to step 3 and relaunch with the stored argv. On exit code **70** (boot's code for an uncaught exception or a target that can't be imported) after the entry point, core or the manager was activated within 24 h, offer `rollback` (on a terminal it asks; otherwise it prints `xfc-cli --xfc-launcher rollback ID`). Every other code is passed through.
 
 **The files the running process holds** are only ever replaced through version dirs:
-- the root launcher files never change on updates (versions are in `launch.ptr`). `cmd.exe` reads a running `.cmd` by byte offset, so the `.cmd`'s Python line ends with `& exit /b` (parsed before Python starts); replacing an older `.cmd` puts an `exit /b` exactly where the old one resumes. If the native stub itself must be replaced, the running `.exe` is first renamed to `.old` (rename is allowed while it runs, overwrite isn't), then the new file is written; `.old` is deleted next start (phase 5).
-- the Python runtime is upgraded as a new `runtime/python-X.Y.Z/` dir, then the pointer is switched (phase 5, with updates of uv, which decides which patch versions exist).
+- the root launcher files never change on updates (versions are in `launch.ptr`). `cmd.exe` reads a running `.cmd` by byte offset, so the `.cmd`'s Python line ends with `& call exit /b %%ERRORLEVEL%%` (parsed before Python starts); replacing an older `.cmd` puts an `exit /b` exactly where the old one resumes. When the native stub is updated, a running `.exe` is first renamed to `.old` (rename is allowed while it runs, overwrite isn't), then the new file is written; `.old` files are deleted at the next start.
+- the Python runtime is upgraded as a new `runtime/python-X.Y.Z/` dir; the pointer is switched at a start when no other instance runs, and `gc` deletes the old dir once no running instance uses it (instance files record their interpreter).
+
+**Runtime updates.** The registry's `runtime.toml` (published in `index.json` under `"runtime"`) names the uv version, the Python minor version and the stub version. `check_updates` reports them as `runtime.uv`, `runtime.python` and `runtime.stub`, and they are staged and activated like modules: uv (sha256 from the index) and the stub are swapped at once; Python gets the newest patch of the minor version that the folder's uv knows. A new minor version (3.13 → 3.14) would rebuild every environment and isn't done automatically.
 
 ## 11. Building executables while staying modular
 
 **Freeze only the bootstrap, never the modules:**
-- **`xfc-launcher-stub`** is a ~100-line native binary (Rust recommended), built once per OS and architecture and renamed for each entry point.
-  - It reads its own name (`xfc-cli.exe`), finds the root next to itself, reads `state/launch.ptr`, sets `XFC_ROOT` and execs `<python> -I -c "<launch shim>" <core src> <manager src> -- entry.cli …args`, exactly like the scripts (§10).
-  - It has no other logic, so it almost never changes. It is not code-signed (decided: no paid certificates or identity procedures), so the OS may warn about it.
-  - On Linux/macOS a shell script can be used instead.
-- **`xfc-distribution` CI** produces, per platform:
-  1. **Portable bundle (zip/tar):** CI runs the manager to fill a complete root (stub + uv + runtime + default modules + venvs). Unpack it anywhere and run it.
-  2. **Online installer** (Inno Setup / NSIS / `.pkg`): contains only the stub + uv. It *suggests* a default location (any writable folder works), and on first run it bootstraps the runtime and the `default = true` modules from the index.
-- On macOS a minimal `.app` wrapper (with the stub in `Contents/MacOS`) is only needed for future GUI entry points. Avoid AppImage/Flatpak, because their read-only images conflict with self-update.
+- **`xfc-launcher-stub`** is a small native program (Rust), used on **Windows** only, where a `.cmd` asks "Terminate batch job (Y/N)?" on Ctrl+C and parses arguments again.
+  - The same binary serves every entry point: it reads its own name (`xfc-cli.exe`), finds the root next to itself, looks up its entry id in `state/launch.ptr`, sets `XFC_ROOT` and runs `<python> -I -c "<launch shim>" <core src> <manager src> -- entry.cli …args`, exactly like the scripts (§10). It waits, passes the exit code on, leaves Ctrl+C to the child, and a job object ends the child with it.
+  - It has no other logic, so it almost never changes. Updates come through `runtime.stub` (§10). It is not code-signed (decided: no paid certificates or identity procedures).
+  - Linux and macOS keep the `sh` script: no native binary there, so no signing questions on macOS either.
+- **`xfc-distribution`** builds, per platform (Linux x86-64 and arm64, Windows x86-64, macOS arm64), a **portable bundle** (`.zip` on Windows, `.tar.gz` elsewhere): CI runs `python -m xfc_manager init` from the public registry into a clean folder (runtime, uv, core, manager, default modules and their environments, the stub on Windows), removes caches and logs, and adds the third-party license notices. Each bundle is smoke-tested on a fresh runner without Python. Releases are tagged `v0.x.y`.
+- **Install scripts** (`install.sh`, `install.ps1`, served from the `xfc-distribution` Pages site) download the bundle, check its sha256, unpack it, and optionally add it to the `PATH`. They download without the browser's "from the internet" mark, so unsigned programs get no OS warning. See [Installing](installing.md).
+- There are no OS installers (Inno Setup, `.pkg`) for now: they would write outside the folder, and unsigned ones get the strongest warnings. A minimal macOS `.app` wrapper is only needed for future GUI entry points. Avoid AppImage/Flatpak, because their read-only images conflict with self-update.
 
 ## 12. Development workflow
 - Start a new converter from `xfc-module-template` + `copier` in one command.
@@ -352,7 +355,7 @@ Public API, used by entry points and the launcher:
 2. **Manager:** index/GitHub client with ETags, custom sources and tokens, `installed.json`, resolver, uv venvs, the `check_updates / stage / activate / rollback` flow, relocation handling, `init` and a minimal launcher.
 3. **Launcher:** root discovery, instance tracking, restart (exit code 75), activation at start, self-update via re-exec.
 4. **Registry automation:** index builder, Pages viewer and Issue Form flow (done in phases 0–1). Auto-discovery of repos was dropped: a module is registered by a PR or the Issue Form.
-5. **Distribution:** native stub, portable bundles, installers, updates of uv and the Python runtime. Executables stay **unsigned**: no paid certificates or identity checks; where possible, downloads avoid the OS warnings, otherwise the OS warns once.
+5. **Distribution** (done): the Windows stub, portable bundles for four platforms, install scripts, updates of uv, the Python runtime and the stub. Executables stay **unsigned**: no paid certificates or identity checks; the install scripts avoid the OS warnings, a manual download gets them once. Design: `xfc-docs/design/distribution.md`.
 
 ## Acceptance tests (per milestone)
 - **Core:**
@@ -372,9 +375,9 @@ Public API, used by entry points and the launcher:
   - two instances running → activation is deferred;
   - killing the process during staging → the active version is intact;
   - moving the root folder → it still runs;
-  - on Windows, updating core and the manager while `xfc-cli.cmd` runs works (replacing a running stub `.exe` is tested in phase 5).
+  - on Windows, updating core and the manager while `xfc-cli.cmd` runs works; replacing a running stub `.exe` (rename to `.old`) works.
 - **Registry (key modularity test):** a PR adding `modules/conv.foo.toml` passes CI. After merge, `xfc modules install conv.foo` works with **no change in any other repo**.
-- **Distribution:** on clean Windows, macOS and Linux VMs, the portable bundle runs from an arbitrary folder with no system Python, and the online installer bootstraps and self-updates.
+- **Distribution:** on fresh Windows, macOS and Linux runners (Linux: a Debian container) with no Python on the `PATH`, each bundle installs through its install script, converts PNG→WebP, checks for updates, passes exit codes and odd arguments (spaces, `%`) on, and still works after the folder is moved; an existing folder is never overwritten.
 
 ## Defaults
 Python 3.13+ runtime managed by uv (needed for `SharedMemory(track=False)`) · Rust for the native stub · stable/beta channels via GitHub pre-releases · CLI is the only entry point for now.
