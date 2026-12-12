@@ -106,8 +106,8 @@ P1 is revised for Windows: next to the bundle and the install scripts, every rel
 `xfc-distribution`, built and smoke-tested by `installer.yml`).
 
 - **It wraps the Windows bundle**, so the default modules are included and it works offline. The
-  other converters and entry points of the registry (written into `[Components]` at build time by
-  `build/installer_modules.py`) can be picked; the folder's own `xfc-cli modules install … -y`
+  other converters and entry points of the registry (`modules.tsv`, below; written into
+  `[Components]` at build time by `build/installer_modules.py`) can be picked; the folder's own `xfc-cli modules install … -y`
   installs them after the files are copied. The installer downloads nothing itself: resolving,
   checking and environments stay the manager's job.
 - **Updates at install time:** `xfc-cli modules check --exit-code` (CLI 0.4.2: `0` up to date, `10`
@@ -124,3 +124,20 @@ P1 is revised for Windows: next to the bundle and the install scripts, every rel
   PowerShell command stays the recommended way.
 - A failed update or module download doesn't fail the installation: the Finished page lists the
   commands to run later, and the exit code is `100`.
+
+## 7. Interactive install.sh (2026-12-12)
+
+`install.sh` asks, in a terminal and in the style of `pacman` (`::` lines, `[Y/n]`, a numbered
+selection with ranges, a summary and "Proceed with installation?"), for the folder (new or empty),
+the PATH link and the modules to add; after unpacking it runs the same steps as the Windows
+installer (first start, `modules check --exit-code` and a question, `modules install … -y`, exit
+code `100` when an update or a module failed). Each option (`--dir`, `--path`/`--no-path`,
+`--modules`, `--update`/`--no-update`) skips its question; without a terminal or with `--yes` the
+defaults are taken, so scripted use is unchanged.
+
+**One module list for both installers:** `build/bundle.py` writes `modules.tsv` (id, kind,
+platforms, description of the non-default converters and entry points with a stable release) next
+to the bundles from the index it already reads. It is a release asset, listed in `SHA256SUMS`;
+install.sh fetches it before asking anything and offers the modules for its platform, and the
+Windows installer's `[Components]` are generated from it. Releases without it (v0.2.0 and older)
+skip the modules question.

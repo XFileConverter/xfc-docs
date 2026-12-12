@@ -23,10 +23,35 @@ curl -fsSL https://xfileconverter.github.io/xfc-distribution/install.sh | sh
 irm https://xfileconverter.github.io/xfc-distribution/install.ps1 | iex
 ```
 
-The script downloads the folder for your system from the
+On **Linux and macOS** the script asks a few questions first (in the style of `pacman`; press
+Enter for the default in brackets), shows what it will do, and installs after you confirm:
+
+```text
+:: Install folder [~/.local/share/xfileconverter]:
+:: Link xfc-cli into ~/.local/bin, so it works in every terminal? [Y/n]
+:: There are 2 optional modules (the command line, xfc-cli, is always installed):
+   1) conv.pillow   Raster images with Pillow: PNG, JPEG, WebP, GIF, BMP, TIFF
+   2) entry.devkit  Developer kit: create, check, test, debug, publish and r...
+
+Enter a selection (e.g. 1 2, 1-2, all; default=none): 1
+
+Install folder:  ~/.local/share/xfileconverter
+PATH:            link xfc-cli in ~/.local/bin
+Modules:         command line (included), conv.pillow (downloaded)
+Updates:         asked if there are any
+
+:: Proceed with installation? [Y/n]
+```
+
+It then downloads the folder for your system from the
 [latest release](https://github.com/XFileConverter/xfc-distribution/releases/latest), checks its
-SHA-256 checksum, unpacks it, starts it once, and asks whether to make `xfc-cli` available in every
-terminal:
+SHA-256 checksum, unpacks it and starts it once. If newer versions exist than the ones in the
+download, it lists them and asks whether to download them, and finally installs the modules you
+picked. The selection takes numbers, ranges (`1-3`), module ids, `all` or `none`; the folder must
+be new or empty.
+
+On **Windows** the script installs into `%LOCALAPPDATA%\XFileConverter` and asks only about the
+`Path`; the [Windows installer](#windows-installer) asks about everything.
 
 | | Default folder | "Add to PATH" does |
 |---|---|---|
@@ -36,25 +61,30 @@ terminal:
 That link or `Path` entry is the only thing written outside the folder. If `~/.local/bin` isn't on
 your `PATH` yet, the script prints the line to add to your shell's startup file.
 
-Options:
+Options (each one skips its question; without a terminal, or with `--yes`, the defaults are taken
+for the rest):
 
 | Linux, macOS (`sh -s -- …`) | Windows | |
 |---|---|---|
-| `--dir DIR` | `-Dir DIR` or `$env:XFC_DIR` | install into another folder (it must not exist yet) |
-| `--no-path` | `-NoPath` or `$env:XFC_NO_PATH = '1'` | don't touch the PATH |
-| `--yes` | `-Yes` | don't ask (add to the PATH) |
+| `--dir DIR` | `-Dir DIR` or `$env:XFC_DIR` | install into another folder (new or empty; on Windows: new) |
+| `--path`, `--no-path` | `-NoPath` or `$env:XFC_NO_PATH = '1'` | add to the PATH (the default), or don't |
+| `--modules ID,ID` | | also install these modules (the default: none) |
+| `--update`, `--no-update` | | download newer versions if there are any (the default), or don't |
+| `--yes` | `-Yes` | don't ask |
 | `--version v0.1.0` | `-Version v0.1.0` or `$env:XFC_VERSION` | a given release instead of the latest |
 
 ```sh
-curl -fsSL https://xfileconverter.github.io/xfc-distribution/install.sh | sh -s -- --dir ~/apps/xfc --no-path
+curl -fsSL https://xfileconverter.github.io/xfc-distribution/install.sh | sh -s -- --dir ~/apps/xfc --no-path --modules conv.pillow
 ```
 
 ```powershell
 & ([scriptblock]::Create((irm https://xfileconverter.github.io/xfc-distribution/install.ps1))) -Dir D:\Apps\XFileConverter -NoPath
 ```
 
-The script never overwrites an existing folder. To update an installed folder, use
-`xfc-cli modules update` (below).
+The Linux and macOS script exits with `0`, with `1` when nothing was installed, and with `100` when
+XFileConverter was installed but a newer version or a module couldn't be downloaded (it says what
+to run later). The scripts never overwrite an existing installation. To update an installed
+folder, use `xfc-cli modules update` (below).
 
 ## Windows installer
 
