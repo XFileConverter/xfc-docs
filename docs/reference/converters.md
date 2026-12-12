@@ -167,7 +167,7 @@ the signatures. Otherwise the conversion fails with `OutputError`.
 `Result(outputs=[p1, p2, …])`. The engine places them as `<stem>-1.<ext>`, `<stem>-2.<ext>`, …
 
 **Warnings** from every step are collected into the engine's `ConversionReport.warnings`; the
-CLI prints each as `xfc: <file>: warning: <text>`. Report each loss once:
+CLI prints each as `xfc-cli: <file>: warning: <text>`. Report each loss once:
 
 ```python
 return Result(warnings=["JPEG has no transparency: alpha channel dropped"])

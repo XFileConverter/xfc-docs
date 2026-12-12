@@ -1,6 +1,7 @@
 # Installing
 
-XFileConverter comes as one portable folder: the program, its own Python and every default module.
+XFileConverter comes as one portable folder: the program, its own Python and the command line
+(`xfc-cli`). Converters are modules you add for the formats you need (see [Using it](#using-it)).
 It needs no Python or other software on the computer, writes nothing outside its folder, and can
 be moved or copied anywhere (a USB stick, another disk). It updates itself.
 
@@ -88,11 +89,24 @@ antivirus program; Smart App Control can only be switched off as a whole.
 
 ## Using it
 
+A new installation has no converters yet. Find and install the ones for your formats:
+
+```sh
+xfc-cli modules search image              # modules in the registry (by name, description, tag)
+xfc-cli modules install conv.pillow       # common images: PNG, JPEG, WebP, GIF, BMP, TIFF
+```
+
+Or just try a conversion: when no installed module can do it, `xfc-cli` names the registry module
+that can and the command that installs it. Then:
+
 ```sh
 xfc-cli convert picture.png -t webp       # → picture.webp
 xfc-cli formats                           # what it can read and write
 xfc-cli --help
 ```
+
+The [module registry](https://xfileconverter.github.io/xfc-registry/) lists every module and which
+one converts X to Y.
 
 On Windows without the `Path` entry, start it as `& "$env:LOCALAPPDATA\XFileConverter\xfc-cli.exe"`.
 
