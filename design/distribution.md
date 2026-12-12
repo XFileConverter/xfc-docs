@@ -98,3 +98,29 @@ Where the implementation differs from the plan above:
   (`cpython-3.13-…`, a junction on Windows) broke the runtime install (0.3.1); Windows pipes use
   the ANSI code page, so entry points now run in UTF-8 mode, `-X utf8` (0.3.2); `init` records the
   version of the uv it copies (0.3.3).
+
+## 6. Windows installer (2026-12-12)
+
+P1 is revised for Windows: next to the bundle and the install scripts, every release ships
+`xfileconverter-setup-windows-x86_64.exe`, an Inno Setup 7 installer (`installer/xfc.iss` in
+`xfc-distribution`, built and smoke-tested by `installer.yml`).
+
+- **It wraps the Windows bundle**, so the default modules are included and it works offline. The
+  other converters and entry points of the registry (written into `[Components]` at build time by
+  `build/installer_modules.py`) can be picked; the folder's own `xfc-cli modules install … -y`
+  installs them after the files are copied. The installer downloads nothing itself: resolving,
+  checking and environments stay the manager's job.
+- **Updates at install time:** `xfc-cli modules check --exit-code` (CLI 0.4.2: `0` up to date, `10`
+  updates, `1` unreachable registry or only cached data). On `10` a dialog shows the CLI's list
+  and asks; `/UPDATE=ask|yes|no` decides for silent installations. Updates run before the picked
+  modules are installed, so these resolve against the newest core.
+- **Per user, fresh installs only** (`PrivilegesRequired=lowest`, default
+  `%LOCALAPPDATA%\XFileConverter`): the folder updates itself, so it must be the user's own, and an
+  installer copying over a folder that has updated itself would put older files back. A new or
+  empty folder is required because uninstalling deletes the whole folder (the manager adds files
+  after the installation).
+- **Written outside the folder:** the per-user uninstall entry and, if chosen, the user `Path`
+  entry; the uninstaller removes both. Unsigned, so SmartScreen warns on a browser download; the
+  PowerShell command stays the recommended way.
+- A failed update or module download doesn't fail the installation: the Finished page lists the
+  commands to run later, and the exit code is `100`.

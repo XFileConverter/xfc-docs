@@ -56,6 +56,38 @@ curl -fsSL https://xfileconverter.github.io/xfc-distribution/install.sh | sh -s 
 The script never overwrites an existing folder. To update an installed folder, use
 `xfc-cli modules update` (below).
 
+## Windows installer
+
+If you prefer a setup wizard, download `xfileconverter-setup-windows-x86_64.exe` from the
+[latest release](https://github.com/XFileConverter/xfc-distribution/releases/latest) and run it.
+It needs no administrator rights and installs for you only:
+
+1. Choose the folder (default `%LOCALAPPDATA%\XFileConverter`). It must be new or empty, because
+   uninstalling deletes the whole folder.
+2. Choose the modules. The program and the command line are included in the installer; the
+   others, such as the image converter `conv.pillow`, are downloaded from the registry.
+3. Choose whether to add the folder to your user `Path`.
+
+After copying the files, the installer checks for newer versions and, if there are any, asks
+whether to download them. Without an internet connection the installation still finishes with the
+included parts; the last page then shows the commands to run later.
+
+The installer is unsigned like the other programs: Windows SmartScreen shows "Windows protected
+your PC". Click **More info** → **Run anyway** (see [below](#download-by-hand)).
+
+Uninstall it in **Settings → Apps → Installed apps** (XFileConverter → **Uninstall**). This deletes
+the folder and removes its `Path` entry. An installed folder updates itself like any other
+(`xfc-cli modules update`); don't move it, or the uninstaller won't find it.
+
+For scripted installations, the installer takes Inno Setup's usual options and its own `/UPDATE`:
+
+```powershell
+.\xfileconverter-setup-windows-x86_64.exe /VERYSILENT /DIR="D:\Apps\XFileConverter" /COMPONENTS=base,m_conv_pillow /TASKS=addpath /UPDATE=yes
+```
+
+`/UPDATE=ask` (the default), `yes` or `no` decides about newer versions. The exit code is `0`, or
+`100` when the installation finished but an update or a module couldn't be downloaded.
+
 ## Download by hand
 
 Download the file for your system from the
@@ -125,6 +157,9 @@ entry if you use one (or run the install script's PATH step by hand:
 `ln -sfn NEW/xfc-cli ~/.local/bin/xfc-cli`).
 
 ## Uninstalling
+
+Installed with the [Windows installer](#windows-installer): uninstall it in **Settings → Apps**.
+Otherwise:
 
 1. Delete the folder (the default is `~/.local/share/xfileconverter` or
    `%LOCALAPPDATA%\XFileConverter`). Settings and module data are inside it.
