@@ -9,7 +9,44 @@ Supported systems: **Windows** (x86-64; also Windows on Arm, emulated), **macOS*
 and **Linux** (x86-64 and arm64) with glibc, which every common distribution uses. Alpine and other
 musl-based systems aren't supported.
 
-## Install with one command (recommended)
+## Windows: the installer (recommended) { #windows-installer }
+
+Download [`xfileconverter-setup-windows-x86_64.exe`](https://github.com/XFileConverter/xfc-distribution/releases/latest/download/xfileconverter-setup-windows-x86_64.exe)
+(from the [latest release](https://github.com/XFileConverter/xfc-distribution/releases/latest))
+and run it. It needs no administrator rights and installs for you only:
+
+1. Choose the folder (default `%LOCALAPPDATA%\XFileConverter`). It must be new or empty, because
+   uninstalling deletes the whole folder.
+2. Choose the modules. The program and the command line are included in the installer; the
+   others, such as the image converter `conv.pillow`, are downloaded from the registry.
+3. Choose whether to add the folder to your user `Path`.
+
+After copying the files, the installer checks for newer versions and, if there are any, asks
+whether to download them. Without an internet connection the installation still finishes with the
+included parts; the last page then shows the commands to run later.
+
+The installer is unsigned like the other programs (signing needs paid certificates), so Windows
+SmartScreen shows "Windows protected your PC" when you start it: click **More info** →
+**Run anyway**. If you'd rather not, the [PowerShell command](#install-with-one-command) installs
+without that warning.
+
+Uninstall it in **Settings → Apps → Installed apps** (XFileConverter → **Uninstall**). This deletes
+the folder and removes its `Path` entry. An installed folder updates itself like any other
+(`xfc-cli modules update`); don't move it, or the uninstaller won't find it.
+
+For scripted installations, the installer takes Inno Setup's usual options and its own `/UPDATE`:
+
+```powershell
+.\xfileconverter-setup-windows-x86_64.exe /VERYSILENT /DIR="D:\Apps\XFileConverter" /COMPONENTS=base,m_conv_pillow /TASKS=addpath /UPDATE=yes
+```
+
+`/UPDATE=ask` (the default), `yes` or `no` decides about newer versions. The exit code is `0`, or
+`100` when the installation finished but an update or a module couldn't be downloaded.
+
+## Install with one command { #install-with-one-command }
+
+Recommended on Linux and macOS. On Windows it's the alternative to the installer: it shows no
+warning, but asks only about the `Path`.
 
 **Linux and macOS**, in a terminal:
 
@@ -17,7 +54,7 @@ musl-based systems aren't supported.
 curl -fsSL https://xfileconverter.github.io/xfc-distribution/install.sh | sh
 ```
 
-**Windows**, in PowerShell:
+**Windows**, in PowerShell (or use the [installer](#windows-installer)):
 
 ```powershell
 irm https://xfileconverter.github.io/xfc-distribution/install.ps1 | iex
@@ -85,38 +122,6 @@ The Linux and macOS script exits with `0`, with `1` when nothing was installed, 
 XFileConverter was installed but a newer version or a module couldn't be downloaded (it says what
 to run later). The scripts never overwrite an existing installation. To update an installed
 folder, use `xfc-cli modules update` (below).
-
-## Windows installer
-
-If you prefer a setup wizard, download `xfileconverter-setup-windows-x86_64.exe` from the
-[latest release](https://github.com/XFileConverter/xfc-distribution/releases/latest) and run it.
-It needs no administrator rights and installs for you only:
-
-1. Choose the folder (default `%LOCALAPPDATA%\XFileConverter`). It must be new or empty, because
-   uninstalling deletes the whole folder.
-2. Choose the modules. The program and the command line are included in the installer; the
-   others, such as the image converter `conv.pillow`, are downloaded from the registry.
-3. Choose whether to add the folder to your user `Path`.
-
-After copying the files, the installer checks for newer versions and, if there are any, asks
-whether to download them. Without an internet connection the installation still finishes with the
-included parts; the last page then shows the commands to run later.
-
-The installer is unsigned like the other programs: Windows SmartScreen shows "Windows protected
-your PC". Click **More info** → **Run anyway** (see [below](#download-by-hand)).
-
-Uninstall it in **Settings → Apps → Installed apps** (XFileConverter → **Uninstall**). This deletes
-the folder and removes its `Path` entry. An installed folder updates itself like any other
-(`xfc-cli modules update`); don't move it, or the uninstaller won't find it.
-
-For scripted installations, the installer takes Inno Setup's usual options and its own `/UPDATE`:
-
-```powershell
-.\xfileconverter-setup-windows-x86_64.exe /VERYSILENT /DIR="D:\Apps\XFileConverter" /COMPONENTS=base,m_conv_pillow /TASKS=addpath /UPDATE=yes
-```
-
-`/UPDATE=ask` (the default), `yes` or `no` decides about newer versions. The exit code is `0`, or
-`100` when the installation finished but an update or a module couldn't be downloaded.
 
 ## Download by hand
 
