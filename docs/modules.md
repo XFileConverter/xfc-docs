@@ -40,8 +40,10 @@ date, `10` when updates exist (the list is printed as usual) and `1` when a regi
 reached. Offline answers from cached registry data count as `1`, because they may be out of date.
 
 Nothing is installed on its own. Once a day (the manager setting `check_interval_hours`, `0`
-turns it off) another `xfc` command checks in the background and prints one line when updates
-exist.
+turns it off) another `xfc` command checks in the background. When it finds updates, the next
+command run in a terminal lists them and asks `Install now? [y/N]`, once per new version; after a
+"no", or when not in a terminal, it prints one line instead. To never be asked:
+`xfc config set entry.cli ask_to_update false`.
 
 An update is downloaded, verified (sha256, and the build attestation if you turn on
 `verify_attestations`; that needs the [GitHub CLI](https://cli.github.com/)) and tested in a
@@ -73,6 +75,17 @@ xfc config set xfc.manager check_interval_hours 0    # no background checks
 xfc config set xfc.manager github_token env:GITHUB_TOKEN
 xfc config set xfc.manager verify_attestations true
 ```
+
+## Settings of the CLI
+
+```sh
+xfc config set entry.cli color never         # or always; auto = on a terminal (the default)
+xfc config set entry.cli ask_to_update false # only print a line when updates exist
+```
+
+`--color auto|always|never` overrides the setting for one command; the `NO_COLOR` and
+`FORCE_COLOR` environment variables are honoured in `auto` mode. While a conversion or a download
+runs, the CLI shows a progress line on stderr (only on a terminal; `-q` turns it off).
 
 ## Other sources
 
