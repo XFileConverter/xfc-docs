@@ -35,6 +35,10 @@ xfc modules pin conv.pillow 0.1.0  # stay at a version
 xfc modules channel conv.pillow beta   # pre-releases for one module ("default" resets)
 ```
 
+For scripts and installers, `xfc modules check --exit-code` exits `0` when everything is up to
+date, `10` when updates exist (the list is printed as usual) and `1` when a registry can't be
+reached. Offline answers from cached registry data count as `1`, because they may be out of date.
+
 Nothing is installed on its own. Once a day (the manager setting `check_interval_hours`, `0`
 turns it off) another `xfc` command checks in the background and prints one line when updates
 exist.
