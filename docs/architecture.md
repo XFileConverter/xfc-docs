@@ -19,7 +19,7 @@ GitHub organization [`XFileConverter`](https://github.com/XFileConverter):
 |---|---|---|
 | `xfc-core` | library | Format model, converter API, conversion planner, worker protocol, module context/config API, manifest schema, root discovery |
 | `xfc-manager` | library | Updater and module manager in one module. Registry/GitHub client, version tracking, install/uninstall, staged updates and activation, rollback, building environments with `uv`, generic launcher logic |
-| `xfc-cli` | entrypoint | The CLI. Also exposes `xfc modules …` and `xfc config …` |
+| `xfc-cli` | entrypoint | The CLI. Also exposes `xfc-cli modules …` and `xfc-cli config …` |
 | `xfc-format-<name>` | format | Defines one internal format: spec, stdlib-only Python API, conformance tests (§7b) |
 | `xfc-conv-<name>` | converter | One repo per converter (e.g. `xfc-conv-pillow`, `xfc-conv-ffmpeg`, `xfc-conv-pandoc`) |
 | `xfc-registry` | infra | Registry source files, CI that builds `index.json`, and a web viewer on GitHub Pages |
@@ -84,7 +84,7 @@ dependencies = ["Pillow>=10", "pillow-heif>=0.16"]   # the module's own packages
 [tool.xfc]
 id = "conv.pillow"
 kind = "converter"                      # core | manager | entrypoint | converter | format | library
-requires = { "xfc.core" = ">=0.4,<1" }
+requires = { "xfc.core" = ">=1.0,<2" }
 platforms = ["windows", "linux", "macos"]
 
 [tool.xfc.converter]
@@ -132,7 +132,7 @@ Core plans conversions from manifests alone, without importing converter code.
 - The host creates a job temp dir `cache/jobs/<job-id>/`. The worker receives an absolute input path and an output path inside the job dir (or an output *dir* for converters that produce several files).
 - The worker opens and writes the files itself, then replies with `result {outputs: [...]}`. The host validates the result (exists, non-empty, format detection matches the target) and moves it to the user's destination with an atomic rename (or copy + rename across filesystems). An interrupted job never leaves a half-written file at the destination.
 - In a multi-hop route, each intermediate file goes into the job dir and is the next worker's input. On success, cancel or crash, the host deletes the job dir.
-- Input from stdin / output to stdout (`xfc convert - -t png`) is spooled to a temp file by the host by default. Converters that set `streaming = true` in the manifest get pipe paths/handles instead.
+- Input from stdin / output to stdout (`xfc-cli convert - -t png`) is spooled to a temp file by the host by default. Converters that set `streaming = true` in the manifest get pipe paths/handles instead.
 - To keep the protocol safe, the worker immediately moves the protocol onto a duplicated stdout file descriptor (fd) and points `sys.stdout` and fd 1 at stderr. Stray prints from libraries or native code then can't corrupt the JSON stream.
 - Cancel: send `cancel`, then terminate the worker after a timeout, then remove the job dir.
 - Large in-memory transfer (shared memory) is deliberately not used. File paths are simpler, work for every library (most only accept paths), and cost nothing extra because the data has to be read from and written to disk anyway.
@@ -170,20 +170,20 @@ GitHub pre-releases become a **beta channel**. Modules constrain `xfc.core` with
 - **Viewing and editing beyond a raw file:**
   - a static **web viewer** on Pages: searchable table, per-module pages, and a "which module converts X → Y?" lookup;
   - a GitHub **Issue Form** "Register / update module": an Action parses it and opens the PR for you;
-  - `xfc modules search / info` in the CLI.
+  - `xfc-cli modules search / info` in the CLI.
 
 ## 6. Per-module config, custom sources & tokens
 
 **Every module has its own config:** `config/<module-id>.toml`, stored outside the versioned dirs so it survives updates.
 - Core gives each module a `ModuleContext` with `ctx.config` (validated against the module's `[tool.xfc.config]` schema, with defaults filled in), `ctx.data_dir`, `ctx.cache_dir` and `ctx.log`.
 - When `schema-version` increases, the module's optional `migrate_config(old, from_version)` hook runs the first time the new version loads its config. Before activating such a version, the manager saves the old file in `state/config-backup/`, and `rollback` restores it.
-- The CLI offers generic `xfc config list | get | set <module-id> <key> [value]`.
-- `xfc modules uninstall` keeps config and data unless you pass `--purge`.
+- The CLI offers generic `xfc-cli config list | get | set <module-id> <key> [value]`.
+- `xfc-cli modules uninstall` keeps config and data unless you pass `--purge`.
 
 **Custom sources live in `config/sources.toml`.** The manager's own settings stay a normal module
 config in `config/xfc.manager.toml` (`channel`, `check_interval_hours`, `github_token`,
 `verify_attestations`, `official_index`). Lists of tables don't fit the flat config schema, so the
-sources have their own file, edited with `xfc modules source …` or by hand:
+sources have their own file, edited with `xfc-cli modules source …` or by hand:
 
 ```toml
 [[registry]]                      # the official registry is implicit, priority 0
@@ -200,13 +200,13 @@ token = "keyring:github-me"
 ```
 
 The default GitHub token (raises the rate limit, needed for private repos) is the manager setting
-`github_token`, e.g. `xfc config set xfc.manager github_token env:XFC_GITHUB_TOKEN`.
+`github_token`, e.g. `xfc-cli config set xfc.manager github_token env:XFC_GITHUB_TOKEN`.
 
 - **Merge rule:** registries load in ascending priority, then single `[[module]]` entries. A **duplicate id replaces the whole entry**; new ids are appended. `installed.json` records each module's source, so its updates keep coming from the override.
 - Overriding `xfc.core`, `xfc.manager` or an entry point requires `confirm_core_override = true` on the `[[module]]` entry; another registry can't replace them.
 - Private assets are downloaded through the API asset URL with `Accept: application/octet-stream` and the token.
-- A token is always a **reference**, never the token itself: `env:NAME`, `file:PATH`, `keyring:NAME` (if the optional `keyring` package is importable) or `secret:NAME` (`config/secrets.toml`, mode `0600`, written by `xfc modules secret set NAME`). A reference that can't be resolved is an error, never a silent anonymous request.
-- A `path:` source (`xfc modules link ./xfc-conv-foo`) gives an editable install for development.
+- A token is always a **reference**, never the token itself: `env:NAME`, `file:PATH`, `keyring:NAME` (if the optional `keyring` package is importable) or `secret:NAME` (`config/secrets.toml`, mode `0600`, written by `xfc-cli modules secret set NAME`). A reference that can't be resolved is an error, never a silent anonymous request.
+- A `path:` source (`xfc-cli modules link ./xfc-conv-foo`) gives an editable install for development.
 
 ## 7. Formats without a central list
 
@@ -229,9 +229,9 @@ The default GitHub token (raises the rate limit, needed for private repos) is th
   - a tiny **stdlib-only Python API** (dataclasses with `meta` + named buffers);
   - optional helpers (e.g. `to_numpy()`, used only if numpy is present);
   - **conformance tests** that converters run in CI.
-- Converters that use it declare `requires = { "fmt.raster" = ">=0.1,<1" }`. At boot it is put on the path like core: one copy, no venv.
+- Converters that use it declare `requires = { "fmt.raster" = ">=1.0,<2" }`. At boot it is put on the path like core: one copy, no venv.
 - The format declaration names the class that carries it between processes: `api = "xfc_format_raster:Raster"`. The class implements `__xfc_dump__() -> (meta, buffers)` and `__xfc_load__(meta, buffers)`.
-- The format is SemVer'd like any module. A breaking change needs a MAJOR bump (a MINOR bump while below 1.0.0); converters pin a range, and since only one version of a format module is active in a root, the manager's resolver holds back an update that would break a converter (see [Formats](reference/formats.md#versioning)).
+- The format is SemVer'd like any module. A breaking change needs a MAJOR bump; converters pin a range, and since only one version of a format module is active in a root, the manager's resolver holds back an update that would break a converter (see [Formats](reference/formats.md#versioning)).
 - Where a good open standard exists, the format module adopts it rather than inventing one:
 
 | Internal format | Contents |
@@ -281,7 +281,7 @@ The transport is chosen per hop by core, based on fusion, the format's `streamin
   This keeps everything **relocatable**, because paths are computed from the root at start. It also means core exists once and doesn't need `.pth` links.
 - **Relocation:** if the root moves, nothing breaks: every stored path is relative, venvs are never executed (so their absolute `pyvenv.cfg`/script paths don't matter), and the runtime is relocatable. `installed.json` stores the last-seen root; `repair` updates it. Moving the root to another filesystem turns hardlinks into copies.
 - Every version gets its own venv. Its files come from uv's cache as hardlinks, so rebuilding one takes well under a second and needs no network (no venv copying).
-- `xfc modules gc` removes unused versions, backups and the stale uv cache.
+- `xfc-cli modules gc` removes unused versions, backups and the stale uv cache.
 
 ## 9. Manager = updater + module manager (a library)
 
@@ -301,12 +301,12 @@ Public API, used by entry points and the launcher:
 - `install(ids)`, `uninstall(ids)`, `rollback(id)`, `pin`, `verify()`, `repair()`, `gc()`, `link(path)`, `search()`, `info()`.
 - **Resolver:** picks the newest release in the channel that satisfies all `requires` constraints, the platform and the runtime's Python. Formats, libraries, core and the manager exist in one active version per root, so the constraints of every active module must hold together. It searches depth-first, newest first, and backtracks on conflict. An update that would break a dependant first tries to update the dependant too, and is otherwise held back with the reason. Pinned and linked modules never change.
 - **Version snapshot per process:** every entry process registers in `state/instances/` (its snapshot, plus a lock file it holds for its whole life; an instance is alive exactly when that lock is held, so crashes and reused pids can't fool it). The workers a process spawns use that same snapshot, so core and the worker protocol always match. `gc` never deletes a version that any live instance lists.
-- **Entry points get the manager** by requiring it (`requires = { "xfc.manager" = ">=0.1,<1" }`); boot puts its `src` on the path like a format module's.
+- **Entry points get the manager** by requiring it (`requires = { "xfc.manager" = ">=1.0,<2" }`); boot puts its `src` on the path like a format module's.
 
 ## 10. Update flow (decided by the entry point) & launchers
 
 **Update flow** (the entry point is in control):
-1. The entry point calls `manager.check_updates()` whenever it likes: at start in the background, on `xfc modules check`, and so on.
+1. The entry point calls `manager.check_updates()` whenever it likes: at start in the background, on `xfc-cli modules check`, and so on.
 2. The entry point picks which updates to apply, based on its own config policy and/or by asking the user.
 3. The entry point calls `manager.stage(chosen)`. New versions are built beside the running ones, so nothing in use changes.
 4. The entry point decides when they take effect:
@@ -315,7 +315,7 @@ Public API, used by entry points and the launcher:
    - **on next start:** do nothing. The launcher activates staged versions before the next start.
 5. `xfc_manager.restart(argv, resume_state)` writes `state/restart/<launcher token>.json` (argv plus optional resume state) and exits with code **75**. The launcher, which is the parent process, sees code 75 *and* its restart file, activates everything staged, and relaunches the entry point; `xfc_manager.resume_state()` gives the new process the resume state. A bare 75 without the file is passed through, and more than 5 restarts a minute stop with an error. If there's no launcher parent (e.g. a dev run), `restart()` starts the root launcher detached and then exits.
 
-**The CLI's policy:** `xfc modules check` lists updates; `xfc modules update [ID…]` stages them and activates converters, formats and libraries at once, core, manager and the CLI only when no other instance runs (otherwise at the next start). Every `check_interval_hours` (default 24, `0` = never) other commands check in the background; when updates exist, a command run in a terminal asks once per new version whether to install them (CLI setting `ask_to_update`), otherwise it prints one line. Nothing is installed without a yes.
+**The CLI's policy:** `xfc-cli modules check` lists updates; `xfc-cli modules update [ID…]` stages them and activates converters, formats and libraries at once, core, manager and the CLI only when no other instance runs (otherwise at the next start). Every `check_interval_hours` (default 24, `0` = never) other commands check in the background; when updates exist, a command run in a terminal asks once per new version whether to install them (CLI setting `ask_to_update`), otherwise it prints one line. Nothing is installed without a yes.
 
 **Root launcher** (generic logic in `xfc_manager.launch`; the entry module's manifest only provides `launcher` + `target`):
 0. The launcher file (script or stub) finds the root from its own real path, reads `state/launch.ptr` (a header line, then the interpreter, core `src` and manager `src`, relative to the root, then one `entry <launcher> <entry id>` line per entry point for the stub) and runs `python -I -c "<launch shim>" <core src> <manager src> -- entry.cli …args` with `XFC_ROOT` set. The launcher files contain no versions, so they never change on updates; the manager rewrites `launch.ptr` with every change of `installed.json`.
@@ -345,7 +345,7 @@ Public API, used by entry points and the launcher:
 
 ## 12. Development workflow
 - Start a new converter from `xfc-module-template` + `copier` in one command.
-- An `xfc-dev` script clones all repos side by side and creates a dev root that links every checkout (the same `path` source `xfc modules link` writes), giving editable installs across repos.
+- An `xfc-dev` script clones all repos side by side and creates a dev root that links every checkout (the same `path` source `xfc-cli modules link` writes), giving editable installs across repos.
 - A real root is created with `python -m xfc_manager init ROOT`: it copies uv in, installs the runtime, core, manager and every `default = true` module, and writes the launcher scripts.
 - Each repo's workflows are a ~5-line call into the `.github` reusable workflows, so CI is identical everywhere.
 
@@ -376,7 +376,7 @@ Public API, used by entry points and the launcher:
   - killing the process during staging → the active version is intact;
   - moving the root folder → it still runs;
   - on Windows, updating core and the manager while `xfc-cli.cmd` runs works; replacing a running stub `.exe` (rename to `.old`) works.
-- **Registry (key modularity test):** a PR adding `modules/conv.foo.toml` passes CI. After merge, `xfc modules install conv.foo` works with **no change in any other repo**.
+- **Registry (key modularity test):** a PR adding `modules/conv.foo.toml` passes CI. After merge, `xfc-cli modules install conv.foo` works with **no change in any other repo**.
 - **Distribution:** on fresh Windows, macOS and Linux runners (Linux: a Debian container) with no Python on the `PATH`, each bundle installs through its install script, converts PNG→WebP, checks for updates, passes exit codes and odd arguments (spaces, `%`) on, and still works after the folder is moved; an existing folder is never overwritten.
 
 ## Defaults

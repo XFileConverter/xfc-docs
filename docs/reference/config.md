@@ -35,15 +35,15 @@ default_quality = 80
 
 Because defaults are not written, a later version that changes a default changes it for everyone
 who never touched the setting. The file lives outside the version directories, so updates keep
-it; `xfc modules uninstall --purge` deletes it.
+it; `xfc-cli modules uninstall --purge` deletes it.
 
 Users change settings with the CLI, which parses and validates the text by the field's type
 (`bool` accepts `true/false`, `yes/no`, `on/off`, `1/0`):
 
 ```sh
-xfc config list conv.example
-xfc config set conv.example default_quality 80
-xfc config reset conv.example default_quality      # or all settings: omit the key
+xfc-cli config list conv.example
+xfc-cli config set conv.example default_quality 80
+xfc-cli config reset conv.example default_quality      # or all settings: omit the key
 ```
 
 ## Reading them at runtime
@@ -77,7 +77,7 @@ instead of the value, so the module's config file never contains the secret:
 
 | Reference | Resolves to |
 |---|---|
-| `secret:NAME` | `NAME` in `config/secrets.toml` (written with mode 0600 by `xfc modules secret set NAME`) |
+| `secret:NAME` | `NAME` in `config/secrets.toml` (written with mode 0600 by `xfc-cli modules secret set NAME`) |
 | `env:NAME` | the environment variable `NAME` |
 | `file:PATH` | the first line of a file (relative paths start at the root) |
 | `keyring:NAME` | the system keyring (service `xfc`), if the optional `keyring` package is importable |
@@ -90,7 +90,7 @@ xfc-cli config set conv.deepl api_key secret:deepl
 In the module, read the resolved value with `self.ctx.secret("api_key")` (`None` when empty).
 A reference that can't be resolved raises `ConfigError`, so a misconfigured secret fails
 loudly instead of silently becoming empty. A plain value still works and is returned unchanged,
-but it is stored in plain text: `xfc config set` warns about it. Display (`xfc config list`/`get`,
+but it is stored in plain text: `xfc-cli config set` warns about it. Display (`xfc-cli config list`/`get`,
 `Schema.redact()`) masks plain values as `***` and shows references as they are. The resolver is
 `xfc_core.secrets.resolve(value, root)` (core 0.5); the manager resolves its own `github_token`
 the same way.
@@ -124,9 +124,9 @@ What happens:
 - A file with a **newer** `schema-version` than the running version knows is refused with
   `ConfigError` (for example after an older version was installed by hand).
 - Before activating a version that raises `schema-version`, the manager copies the current file
-  to `state/config-backup/<module id>@<old version>.toml`; `xfc modules rollback` puts it back.
+  to `state/config-backup/<module id>@<old version>.toml`; `xfc-cli modules rollback` puts it back.
 
-Processes that show or change *another* module's settings, such as the CLI's `xfc config`
+Processes that show or change *another* module's settings, such as the CLI's `xfc-cli config`
 commands, can't import that module's hook. Before loading, they call
 `xfc_core.config.migrate_in_module(root, manifest)` (core 0.5): when the stored settings are
 older, it starts the module in core's `config` boot mode, which loads them with the module's own

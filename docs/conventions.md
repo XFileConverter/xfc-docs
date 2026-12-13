@@ -29,8 +29,8 @@ implementation of the manifest rules below is
 - `project.version` is static and the release tag must be exactly `v` + version.
 - Pre-releases are published as GitHub pre-releases and form the **beta channel**.
 - Breaking changes to what other modules use (core API, an internal format's data model) need a
-  MAJOR bump (while versions are below 1.0.0: a MINOR bump). Dependants pin ranges like
-  `"xfc.core" = ">=0.4,<1"`.
+  MAJOR bump. Dependants pin ranges like
+  `"xfc.core" = ">=1.0,<2"`.
 - **To release:** `./xfc-dev/xfcdev.py release <repo> <version>`. It bumps the version, commits,
   tags and pushes. The pushed tag runs the reusable
   [`release-module.yml`](https://github.com/XFileConverter/.github/blob/main/.github/workflows/release-module.yml),
@@ -64,8 +64,8 @@ kind = "converter"                    # core | manager | entrypoint | converter 
 platforms = ["linux", "macos", "windows"]
 
 [tool.xfc.requires]                   # other XFC modules, with version ranges
-"xfc.core" = ">=0.4,<1"
-"fmt.raster" = ">=0.1,<1"
+"xfc.core" = ">=1.0,<2"
+"fmt.raster" = ">=1.0,<2"
 ```
 
 ### `[tool.xfc.converter]` (converters only)
@@ -122,7 +122,7 @@ A `format` module must define the internal format named after it (`fmt.raster` â
 | `preserves` | Features kept by this conversion |
 
 A conversion that reads or writes an internal format (`xfc/<name>`) must list the module that
-defines it in `[tool.xfc.requires]` (`"fmt.<name>" = ">=0.1,<1"`).
+defines it in `[tool.xfc.requires]` (`"fmt.<name>" = ">=1.0,<2"`).
 
 ```toml
 [[tool.xfc.conversions]]

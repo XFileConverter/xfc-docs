@@ -31,7 +31,7 @@ kind = "format"
 platforms = ["linux", "macos", "windows"]
 
 [tool.xfc.requires]
-"xfc.core" = ">=0.1,<1"
+"xfc.core" = ">=1.0,<2"
 
 [[tool.xfc.formats]]
 id = "xfc/raster"
@@ -77,7 +77,7 @@ class Raster:
 - `__xfc_load__` receives every buffer as a read-only `memoryview` (possibly over a memory-mapped
   file). Keep it as is to avoid copies, or copy with `bytes()`.
 - Put the format version into `meta` and check it in `__xfc_load__`, as `Raster` does. Core
-  0.4 stores the manifest's `version` but does not compare it.
+  1.0 stores the manifest's `version` but does not compare it.
 - `dump → load → dump` must give the same `meta` and buffers; the
   [format conformance tests](testing.md#format-modules) check exactly this.
 
@@ -132,8 +132,8 @@ returns or receives objects (see [Converters](converters.md#files-and-internal-o
 
 ```toml
 [tool.xfc.requires]
-"xfc.core" = ">=0.4,<1"
-"fmt.raster" = ">=0.1,<1"
+"xfc.core" = ">=1.0,<2"
+"fmt.raster" = ">=1.0,<2"
 
 [dependency-groups]
 dev = ["pytest>=8", "xfc-core", "xfc-format-raster"]
@@ -165,7 +165,7 @@ flowchart LR
   *transport*; the consuming worker loads the class named by the format's `api` and calls
   `__xfc_load__()`. Only a small JSON descriptor goes over the control channel.
 
-Core 0.4 has one transport, `file`: each buffer is written to a file in the job directory and
+Core 1.0 has one transport, `file`: each buffer is written to a file in the job directory and
 read back through a read-only memory map. The descriptor looks like this:
 
 ```json
@@ -179,9 +179,9 @@ need no change to format or converter code.
 
 ## Versioning
 
-The module is versioned like any other (below 1.0.0 for now). A change that breaks
+The module is versioned like any other. A change that breaks
 what converters use (fields, meaning of buffers, `meta` layout) needs a MAJOR bump, and
-converters pin a range such as `"fmt.raster" = ">=0.1,<1"`. Only one version of a format module
+converters pin a range such as `"fmt.raster" = ">=1.0,<2"`. Only one version of a format module
 is active in a root, so the ranges of all converters that require it must overlap; the manager's
 resolver holds back an update that would break one of them.
 

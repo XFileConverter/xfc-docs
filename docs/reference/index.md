@@ -1,6 +1,6 @@
 # Reference
 
-How to write modules against the real API of xfc-core 0.4. The [manifest
+How to write modules against the real API of xfc-core 1.0. The [manifest
 reference](../conventions.md#manifest-reference-pyprojecttoml-schema-1) lists every
 `[tool.xfc]` key; these pages explain how the code behind them works. Start a module with
 `./xfc-dev/xfcdev.py new-module` (see [Development](../development.md)): the template already
@@ -64,6 +64,5 @@ points switch only when no other process runs (see [Managing modules](../modules
 
 ## Versions in examples
 
-Module versions stay below 1.0.0 for now, so requirements look like
-`"xfc.core" = ">=0.4,<1"` and `"fmt.raster" = ">=0.1,<1"`. The pages here describe xfc-core
-0.4.0.
+Requirements look like `"xfc.core" = ">=1.0,<2"` and `"fmt.raster" = ">=1.0,<2"`. The pages here
+describe xfc-core 1.0.0.

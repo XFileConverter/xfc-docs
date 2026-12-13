@@ -149,8 +149,8 @@ The result, for a HEIC decoder:
 
 ```toml
 [tool.xfc.requires]
-"xfc.core" = ">=0.4,<1"
-"fmt.raster" = ">=0.1,<1"
+"xfc.core" = ">=1.0,<2"
+"fmt.raster" = ">=1.0,<2"
 
 [[tool.xfc.formats]]
 id = "image/heic"

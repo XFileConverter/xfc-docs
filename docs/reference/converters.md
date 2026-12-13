@@ -48,7 +48,7 @@ kind = "converter"
 platforms = ["linux", "macos", "windows"]
 
 [tool.xfc.requires]
-"xfc.core" = ">=0.4,<1"
+"xfc.core" = ">=1.0,<2"
 
 [tool.xfc.converter]
 entry = "xfc_conv_example.plugin:ExampleConverter"   # must be inside this module's package
@@ -74,7 +74,7 @@ indent = { type = "int", default = 2, min = 0, max = 8, label = "Indent" }
 - Declare the formats you use with extensions and, where possible, `magic` signatures: detection
   and output validation depend on them. Declarations of all installed modules are merged, so it
   doesn't matter that another module declares the same format.
-- `streaming`, `preserves` and `features` are validated and stored, but core 0.4 does not act on
+- `streaming`, `preserves` and `features` are validated and stored, but core 1.0 does not act on
   them yet (there is no streaming transport and no loss warning).
 
 ## The `Converter` class
@@ -220,7 +220,7 @@ lossless = { type = "bool", default = false, label = "Lossless", help = "WebP on
 
 How options reach the converter:
 
-1. The user passes text, e.g. `xfc convert in.png -t webp -O quality=80`. An entry point passes
+1. The user passes text, e.g. `xfc-cli convert in.png -t webp -O quality=80`. An entry point passes
    these as `options={"quality": "80"}` to `Engine.convert()`.
 2. The engine gives `key=value` to **every step of the route whose option schema has `key`**;
    `conv.pillow.quality=80` limits it to that module's steps. A key no step accepts is an
@@ -229,7 +229,7 @@ How options reach the converter:
 3. The worker validates the options of each step again and fills in every default, so
    `job.options["quality"]` always exists; you don't need `.get()` with a fallback.
 
-`xfc routes png webp` shows a route with the options of each step; an entry point gets the same
+`xfc-cli routes png webp` shows a route with the options of each step; an entry point gets the same
 from `route.steps[i].options.describe()`.
 
 Options describe *how* to convert. A choice that changes *what* comes out (another format, a
@@ -252,7 +252,7 @@ request and are never detected from files.
 
 To use an internal format:
 
-1. Require its module: `[tool.xfc.requires] "fmt.raster" = ">=0.1,<1"` (the validator insists).
+1. Require its module: `[tool.xfc.requires] "fmt.raster" = ">=1.0,<2"` (the validator insists).
    At runtime its code is on your path; for development add it as a dev dependency from git,
    like `xfc-core`.
 2. Import its API class and build or read objects of it:
@@ -334,7 +334,7 @@ A probe should be quick (it has 60 seconds) and must not convert anything.
 
 ## Complete example
 
-A stdlib-only converter from CSV to JSON with two options, verified against xfc-core 0.4.0.
+A stdlib-only converter from CSV to JSON with two options, verified against xfc-core 1.0.0.
 Generate the skeleton with `./xfc-dev/xfcdev.py new-module converter csvjson -d "CSV tables to
 JSON arrays of objects"` and fill it in:
 
@@ -361,7 +361,7 @@ JSON arrays of objects"` and fill it in:
     platforms = ["linux", "macos", "windows"]
 
     [tool.xfc.requires]
-    "xfc.core" = ">=0.4,<1"
+    "xfc.core" = ">=1.0,<2"
 
     [tool.xfc.converter]
     entry = "xfc_conv_csvjson.plugin:CsvJsonConverter"

@@ -17,8 +17,8 @@ kind = "entrypoint"
 platforms = ["linux", "macos", "windows"]
 
 [tool.xfc.requires]
-"xfc.core" = ">=0.4,<1"
-"xfc.manager" = ">=0.3,<1"     # only if it uses the manager
+"xfc.core" = ">=1.0,<2"
+"xfc.manager" = ">=1.0,<2"     # only if it uses the manager
 
 [tool.xfc.entrypoint]
 launcher = "xfc-cli"
@@ -208,7 +208,7 @@ ctx = ModuleContext(root, me.manifest, getattr(xfc_example, "migrate_config", No
 ctx.config["some_setting"]
 ```
 
-To show or change the settings of *any* module, as `xfc config` does, use the functions in
+To show or change the settings of *any* module, as `xfc-cli config` does, use the functions in
 [`xfc_core.config`](api.md#xfc_core.config) with that module's manifest:
 `load_config(root, manifest)`, `set_value(root, manifest, key, text)`,
 `reset_value(root, manifest, key=None)`, and mask secret fields with
@@ -231,13 +231,13 @@ def manager(root):
     return Manager(root)
 ```
 
-The public API (xfc-manager 0.3; also importable as `xfc_manager.Manager` and so on):
+The public API (xfc-manager 1.0; also importable as `xfc_manager.Manager` and so on):
 
 | Call | Result |
 |---|---|
 | `Manager(root)` | Reads the sources and the manager's settings; no network yet |
 | `m.check_updates(ids=None)` | `list[Update]` (`id`, `current`, `target`, `source`, `changelog_url`, `live_ok`, `reason`); cheap and safe from a background thread |
-| `m.plan_install(specs)`, `m.plan_update(ids=None)` | A `Plan` (`changes`, `held_back`, `runtime`; false when empty) to show before acting. Specs are `conv.pillow`, `conv.pillow@0.2.1` or `conv.pillow>=0.2` |
+| `m.plan_install(specs)`, `m.plan_update(ids=None)` | A `Plan` (`changes`, `held_back`, `runtime`; false when empty) to show before acting. Specs are `conv.pillow`, `conv.pillow@1.0.0` or `conv.pillow>=1.0` |
 | `describe_plan(plan)` | Lines describing the plan, for a prompt |
 | `m.stage(plan, progress=None)` | `StageResult` (`staged`, `failed`, `warnings`). Downloads, verifies, builds and checks new versions beside the active ones. `progress(module_id, stage, fraction)` |
 | `m.activate(ids=None, live_ok=False)` | `ActivateResult` (`activated`, `deferred`). With other instances running, only converters, formats and libraries are activated, and only with `live_ok=True` |

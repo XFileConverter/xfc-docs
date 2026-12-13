@@ -22,7 +22,7 @@ kind = "library"
 platforms = ["linux", "macos", "windows"]
 
 [tool.xfc.requires]
-"xfc.core" = ">=0.4,<1"
+"xfc.core" = ">=1.0,<2"
 ```
 
 A library may also declare ordinary file formats (`[[tool.xfc.formats]]`) and its own
@@ -34,8 +34,8 @@ A module that needs the library requires it and imports its package:
 
 ```toml
 [tool.xfc.requires]
-"xfc.core" = ">=0.4,<1"
-"lib.example" = ">=0.1,<1"
+"xfc.core" = ">=1.0,<2"
+"lib.example" = ">=1.0,<2"
 
 [dependency-groups]
 dev = ["pytest>=8", "xfc-core", "xfc-lib-example"]   # for tests and the editor only
