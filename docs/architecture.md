@@ -237,6 +237,7 @@ The default GitHub token (raises the rate limit, needed for private repos) is th
 | Internal format | Contents |
 |---|---|
 | `xfc/raster` | width, height, channels / mode, bit depth, ICC profile, frames/pages, EXIF/XMP, pixel buffers |
+| `xfc/vector` | pages of normalized SVG (standalone, HTML-embeddable) + size, title ([`fmt.vector`](https://github.com/XFileConverter/xfc-format-vector)) |
 | `xfc/document` | rich-text tree; adopting the pandoc JSON AST is recommended |
 | `xfc/table` | Apache Arrow IPC (zero-copy, schema included) |
 | `xfc/audio` | PCM buffers + sample rate / channel layout; streamed |
